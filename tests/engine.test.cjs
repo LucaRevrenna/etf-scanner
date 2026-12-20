@@ -14,3 +14,33 @@ test("stima non supera budget; nessun dato non produce acquisti",()=>{const h=[{
 test("trend debole non propone acquisto alla scadenza",()=>{const m={...E.metrics(b),pac:45,trendPoor:true};const r=E.plan([{symbol:"A",qty:1,target:100}],{A:{fresh:true,m}},{available:1500,threshold:65,daysLeft:0});assert.equal(r.invested,0);});
 test("backtest con uguali versamenti, commissioni e cash non negativo",()=>{const r=E.backtest(b,{monthly:100,years:1});assert.equal(r.length,7);assert(r.every(x=>x.paid===r[0].paid&&x.cash>=-1e-6&&x.fees>=0&&Number.isFinite(x.value)));assert(r.every(x=>x.start===r[0].start&&x.end===r[0].end));});
 test("con zero commissione i costi simulati sono nulli",()=>{const r=E.backtest(b,{monthly:100,years:1,commission:{rate:0}});assert(r.every(x=>x.fees===0));});
+function boostFixture(){
+ const m={date:"2026-12-18",momentum:85,breakScore:85,rotation:85,relative:10,m20:4,m60:12,dist200:8,trendPoor:false,pac:99};
+ const requested_symbols={WORLD:"Azionario globale",USA:"USA",GEO:"Emergenti",SECTOR:"Tematico",SPACE:"Spazio",BOND:"Obbligazionario",CASH:"Monetario",UNKNOWN:"Da classificare"};
+ const bySymbol=Object.fromEntries(Object.entries(requested_symbols).map(([symbol,category])=>[symbol,{symbol,category,fresh:true,m:{...m},isin:symbol}]));
+ const snapshot={benchmark:"WORLD",requested_symbols,attempts:Object.keys(requested_symbols).map(symbol=>({symbol,status:"ok"}))};
+ return {bySymbol,snapshot};
+}
+test("BOOST esclude benchmark, monetari, obbligazionari e non classificati anche con punteggi alti",()=>{
+ const {bySymbol,snapshot}=boostFixture(),r=E.boostScreen(bySymbol,snapshot);
+ assert.equal(r.total,4);assert.equal(r.count,4);assert(r.ready);assert.deepEqual(r.candidates.map(f=>f.symbol).sort(),["GEO","SECTOR","SPACE","USA"]);
+ assert(r.candidates.every(f=>f.boostScore===85));
+ assert(!E.boostEligible("Azionario globale"));
+});
+test("BOOST sospeso con dati stantii, benchmark stale o copertura insufficiente",()=>{
+ const {bySymbol,snapshot}=boostFixture();bySymbol.SPACE.fresh=false;
+ let r=E.boostScreen(bySymbol,snapshot);assert.equal(r.count,3);assert.equal(r.coverage,.75);assert(!r.ready);assert.deepEqual(r.candidates,[]);assert.deepEqual(r.comparable,[]);
+ bySymbol.SPACE.fresh=true;bySymbol.WORLD.fresh=false;r=E.boostScreen(bySymbol,snapshot);assert(!r.ready);assert.equal(r.count,0);
+});
+test("BOOST dopo controllo copertura consente zero candidati, non assegna punteggio PAC",()=>{
+ const {bySymbol,snapshot}=boostFixture();for(const f of Object.values(bySymbol))f.m.relative=-5;
+ const r=E.boostScreen(bySymbol,snapshot);assert(r.ready);assert.equal(r.candidates.length,0);assert.equal(r.comparable.length,4);
+});
+test("BOOST non gonfia copertura con listing duplicati e sedute non allineate",()=>{
+ const {bySymbol,snapshot}=boostFixture();bySymbol.SPACE.isin=bySymbol.SECTOR.isin;bySymbol.GEO.m.date="2026-12-17";
+ const r=E.boostScreen(bySymbol,snapshot);assert.equal(r.count,2);assert(!r.ready);
+});
+test("BOOST non ammette dati non confermati nell'ultimo tentativo o senza catalogo",()=>{
+ const {bySymbol,snapshot}=boostFixture();snapshot.attempts.find(a=>a.symbol==="SPACE").status="error";
+ assert(!E.boostScreen(bySymbol,snapshot).ready);delete snapshot.requested_symbols;assert(!E.boostScreen(bySymbol,snapshot).ready);
+});

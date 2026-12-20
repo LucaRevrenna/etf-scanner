@@ -24,3 +24,8 @@ test("tutte le schermate generano HTML in condizioni reali e demo",async()=>{
  vm.runInContext("showDemo()",ctx);assert(!el("#view").innerHTML.includes("DEMO-WORLD"));
 });
 test("escape HTML per stringhe di provenienza esterna",()=>assert.equal(vm.runInContext("esc('<img onerror=alert(1)>')",ctx),"&lt;img onerror=alert(1)&gt;"));
+test("scansione del 20 dicembre: solo storico, nessuna classifica e rotazione sospesa",()=>{
+ vm.runInContext(`demoMode=false; market={benchmark:"SWDA.MI",requested_symbols:{"SWDA.MI":"Azionario globale","AGGH.MI":"Obbligazionario","XEON.MI":"Monetario","VUAA.MI":"USA","XNAS.MI":"Tecnologia / Nasdaq","EIMI.MI":"Emergenti","URNU.MI":"Energia / uranio","JEDI.MI":"Spazio","XDWF.MI":"Finanziari"},attempts:[],funds:[]}; const staleFixture=ETF.demo().funds[0].bars; for(const [symbol,category] of Object.entries(market.requested_symbols)){const stored=["SWDA.MI","AGGH.MI","XEON.MI"].includes(symbol);market.attempts.push({symbol,status:stored?"stale":"error"});if(stored)market.funds.push({symbol,category,source:"Yahoo Finance",status:"stale",bars:staleFixture});} rebuild();changeTab('scanner')`,ctx);
+ const html=el("#view").innerHTML;assert(html.includes("Classifica BOOST sospesa"));assert(html.includes("0/6 ETF BOOST confrontabili"));assert(!html.includes('class="fund-card"'));assert(html.includes("Solo storico"));assert(html.includes("AGGH.MI"));assert(html.includes("XEON.MI"));
+ vm.runInContext("changeTab('market')",ctx);assert(el("#view").innerHTML.includes("Rotazione sospesa"));
+});

@@ -41,6 +41,36 @@ function metrics(b,i=b.length-1,benchmark=[]){
   const exit=Math.round(clamp(35-dist200*2-m60*1.5-week*3));
   return {date:last[0],price:last[2],adj:price,rsi,dd,week,m20,m60,m120,volatility,rvol:vol>0?last[4]/vol:null,sma20,sma50,sma200,dist200,relative:rel,breakout,pac,momentum,reversal,breakScore,rotation,exit,trendPoor,weights,count:history.length};
 }
+// Only explicitly classified equity exposures qualify. Global core is benchmark/PAC;
+// unclassified imported or additional instruments are not automatically promoted.
+const BOOST_MIN_COUNT=3, BOOST_MIN_COVERAGE=.8, BOOST_THRESHOLD=65;
+const BOOST_CATEGORIES=new Set(["USA","Emergenti","Tecnologia / Nasdaq","Energia / uranio","Spazio","Finanziari","Tematico","Azionario regionale","Azionario settoriale","Azionario tematico"]);
+function boostEligible(category){return BOOST_CATEGORIES.has(category);}
+function boostScreen(bySymbol,snapshot,{demo=false}={}){
+  const benchmark=snapshot.benchmark, bench=bySymbol[benchmark];
+  const catalog=demo?Object.fromEntries(snapshot.funds.map(f=>[f.symbol,f.category])):snapshot.requested_symbols;
+  const entries=catalog&&typeof catalog==="object"&&!Array.isArray(catalog)?Object.entries(catalog):[];
+  const eligible=entries.filter(([symbol,category])=>symbol!==benchmark&&boostEligible(category));
+  const attemptMap=new Map((snapshot.attempts||[]).map(a=>[a.symbol,a]));
+  const validBenchmark=!!(bench?.fresh&&bench.m&&Number.isFinite(bench.m.m60)&&(demo||attemptMap.get(benchmark)?.status==="ok"));
+  const date=validBenchmark?bench.m.date:null;
+  const seen=new Set(), comparable=[];
+  // Duplicate listings cannot inflate the number of comparable instruments.
+  for(const [symbol,category] of eligible){
+    const f=bySymbol[symbol],m=f?.m;
+    if(!date||!f?.fresh||!m||m.date!==date||f.category!==category||(!demo&&attemptMap.get(symbol)?.status!=="ok"))continue;
+    if(![m.momentum,m.breakScore,m.rotation,m.relative,m.m20,m.m60,m.dist200].every(Number.isFinite))continue;
+    const identity=f.isin||symbol;if(seen.has(identity))continue;seen.add(identity);
+    const score=Math.round(.4*m.momentum+.3*m.breakScore+.3*m.rotation);
+    const qualifies=score>=BOOST_THRESHOLD&&m.m20>0&&m.m60>0&&m.dist200>0&&m.relative>0&&!m.trendPoor;
+    comparable.push({...f,boostScore:score,qualifies});
+  }
+  const total=eligible.length,coverage=total?comparable.length/total:0;
+  const ready=validBenchmark&&comparable.length>=BOOST_MIN_COUNT&&coverage>=BOOST_MIN_COVERAGE;
+  const candidates=ready?comparable.filter(f=>f.qualifies).sort((a,b)=>b.boostScore-a.boostScore||a.symbol.localeCompare(b.symbol)):[];
+  const diagnostics=entries.map(([symbol,category])=>({symbol,category,eligible:symbol!==benchmark&&boostEligible(category),status:attemptMap.get(symbol)?.status||"non verificato",reason:attemptMap.get(symbol)?.reason||"",comparable:comparable.some(f=>f.symbol===symbol)})).sort((a,b)=>a.symbol.localeCompare(b.symbol));
+  return {total,count:comparable.length,coverage,ready,date,validBenchmark,candidates,comparable:ready?comparable:[],diagnostics};
+}
 function signal(m,threshold=65){
   if(!m)return {key:"missing",label:"Dati insufficienti"};
   if(m.trendPoor)return {key:"risk",label:"Trend debole"};
@@ -133,7 +163,7 @@ function backtest(b,{monthly=500,years=3,threshold=65,commission={rate:.0019,min
   });
 }
 function demo(){
- const funds=[["DEMO-WORLD","Globale","Azionario globale",0.0004,1],["DEMO-SECTOR","Settoriale","Tematico",0.0005,2],["DEMO-BOND","Obbligazionario","Obbligazionario",0.0001,3],["DEMO-GEO","Geografico","Azionario regionale",0.0003,4]];
+ const funds=[["DEMO-WORLD","Globale","Azionario globale",0.0004,1],["DEMO-SECTOR","Settoriale","Tematico",0.0005,2],["DEMO-BOND","Obbligazionario","Obbligazionario",0.0001,3],["DEMO-GEO","Geografico","Azionario regionale",0.0003,4],["DEMO-THEME","Tema sintetico","Azionario tematico",0.0007,5]];
  return {schema:1,project:"etf-scanner",updated_at:null,benchmark:"DEMO-WORLD",attempts:[],funds:funds.map(([symbol,name,category,drift,seed])=>{
   let p=75+seed*12,days=[],d=new Date("2017-01-02T00:00:00Z"),x=seed;
   for(let i=0;i<2400;i++){
@@ -146,5 +176,5 @@ function demo(){
   return {symbol,name,category,currency:"EUR",source:"DEMO",status:"demo",bars:days,isin:null};
  })};
 }
-return {validBars,isRecent,metrics,signal,fee,sharesFor,plan,backtest,STRATEGIES,demo,clamp};
+return {validBars,isRecent,metrics,boostScreen,boostEligible,BOOST_MIN_COUNT,BOOST_MIN_COVERAGE,BOOST_THRESHOLD,signal,fee,sharesFor,plan,backtest,STRATEGIES,demo,clamp};
 });

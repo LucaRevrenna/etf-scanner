@@ -21,6 +21,9 @@ Non vengono copiati JSON operativi, dayzero, archivi, portafogli, secret,
 configurazioni, universi azionari o workflow originali in esecuzione.
 Nessuna modifica o chiamata mutativa effettuata su PRE-PUMP SCANNER.
 
+## Modifica 0.2.0
+Filtro BOOST, soglia di copertura, composizione del punteggio e blocco della rotazione sono implementazioni specifiche del nuovo progetto, indipendenti dal PRE-PUMP e dal PAC. Nessuna promozione automatica di strategie; esclusione dei dati stale.
+
 ## Roadmap
 1. Repository indipendente, test CI, pubblicazione PWA, collaudo dati Yahoo.
 2. Catalogo ETF UCITS/ETC verificato per ISIN e Fineco; listing preferito EUR,

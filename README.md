@@ -1,4 +1,4 @@
-# ETF SCANNER 0.1.0 – PAC Optimizer
+# ETF SCANNER 0.2.0 – BOOST Scanner e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -13,9 +13,27 @@ topic ntfy, posizioni o storico dell'altro progetto.
   ribilanciamento solo se tutte le posizioni hanno dati validi. Punteggio
   euristico; nessuna probabilità predittiva. Nessun acquisto stimato per
   storico assente, stantio o trend debole; in modalità demo solo simulazione.
-- ETF Scanner: momentum, reversal, breakout, rotazione, rischio di uscita,
-  PAC Score; RSI, RVOL, volatilità annualizzata, drawdown e forza relativa.
-- Market Intelligence: medie di rendimento per categoria, non flussi.
+- BOOST Scanner: distinto dal PAC Optimizer. Confronta solo gli ETF azionari
+  settoriali, tematici e geografici esplicitamente classificati nell'universo
+  richiesto; esclude il benchmark/core globale, monetari, obbligazionari e
+  strumenti non classificati. Nessun titolo semplicemente perché disponibile.
+  Copertura minima 80% dell'universo BOOST e almeno 3 strumenti confrontabili,
+  con benchmark valido nella medesima seduta, confronto su date allineate,
+  esito positivo dell'ultimo tentativo, nessun listing duplicato (ISIN).
+  Dati assenti, stale, importati o non confrontabili restano fuori dalla
+  classifica. Il denominatore include anche gli errori di raccolta; lista
+  diagnostica alfabetica separata, non ordinata per score.
+  BOOST Score = 40% momentum, 30% breakout, 30% forza relativa. Candidato
+  tecnico solo con score >=65, trend sopra SMA200, rendimenti 20/60 sedute e
+  forza relativa positivi; zero candidati è un risultato valido. Pesi e
+  soglie sperimentali non calibrati, non probabilità né stime di rendimento.
+- Market Intelligence: rotazione per categoria soltanto su campione BOOST
+  con copertura valida, medie equiponderate e numerosità per categoria;
+  non misura flussi di capitale o l'intero mercato. Il PAC rimane indipendente
+  e può monitorare anche obbligazionari, monetari e core, con dati validi.
+- Il catalogo pilota rimane circoscritto fino alla verifica di un feed affidabile;
+  espansione progressiva a ETF UCITS azionari con categoria, ISIN, quotazione
+  EUR e negoziabilità verificati. Non dichiarare una copertura di mercato completa.
 - Sette PAC virtuali confrontabili per un ETF; backtest 1/3/5/10 anni fino
   alla storia effettivamente disponibile, versamenti identici, segnale alla
   chiusura precedente, esecuzione all'apertura successiva; benchmark PAC
@@ -109,9 +127,7 @@ node --test tests/engine.test.cjs tests/render.test.cjs
 # con server locale e Playwright+Chromium installati
 node tests/browser.cjs
 ```
-5 test Python e 11 test Node superati localmente. Non è stato eseguito
-un test di rete Yahoo né completato il test browser: nel container manca
-il binario Chromium. Lo script browser è incluso per il collaudo operativo.
+I test includono regressioni per BOOST su dati stale, esclusione monetari/obbligazionari, copertura, listing duplicati e benchmark. Lo script browser è incluso per il collaudo operativo; i risultati del feed sono riportati nella diagnostica.
 
 ## Origine dei componenti
 Vedi [REUSE.md](REUSE.md). Nessuna operazione di scrittura sul repository originale.

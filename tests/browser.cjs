@@ -11,8 +11,8 @@ const {chromium}=require("playwright");const assert=require("node:assert/strict"
  await page.getByRole("button",{name:"Prova la demo"}).click();
  await page.getByRole("button",{name:"PAC Optimizer"}).click();await page.getByText("DEMO-WORLD",{exact:true}).waitFor();
  await page.screenshot({path:"/tmp/etf-pac-desktop.png",fullPage:true});
- await page.getByRole("button",{name:"ETF Scanner",exact:false}).first().click();await page.getByText("Momentum",{exact:true}).first().waitFor();
- await page.getByRole("button",{name:"Analisi",exact:true}).first().click();await page.getByText("Componenti del PAC Score").waitFor();
+ await page.getByRole("button",{name:"BOOST Scanner",exact:true}).first().click();await page.getByText("Universo BOOST",{exact:true}).waitFor();
+ await page.getByText(/Universo e qualità dati/).click();await page.getByRole("button",{name:"Storico / analisi",exact:true}).first().click();await page.getByText("Componenti del PAC Score").waitFor();
  await page.getByRole("button",{name:"Chiudi",exact:true}).click();
  await page.getByRole("button",{name:"Market Intelligence"}).click();await page.getByText("Rotazione per categoria").waitFor();
  await page.getByRole("button",{name:"Backtest e strategie"}).click();await page.getByRole("button",{name:"Esegui backtest"}).click();
