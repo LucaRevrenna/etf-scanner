@@ -39,4 +39,14 @@ class TestScanner(unittest.TestCase):
             self.assertTrue(all(x["status"]=="stale" for x in r["funds"]))
             self.assertTrue(all(x["reason"]=="provider" for x in r["attempts"]))
             self.assertTrue("B.MI" in r["requested_symbols"])
+    def test_stale_history_never_counted_as_live(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);p=root/"market.json";a=root/"archive"
+            cfg={"benchmark":"A.MI","universe":[{"symbol":"A.MI","category":"Test"}]}
+            def history(symbol,category,now):
+                return {"symbol":symbol,"status":"stale","bars":[["2026-12-17",1,1,1,1]]}
+            result=scan(cfg,collector=history,path=p,archive_dir=a)
+            self.assertEqual(result["funds"][0]["status"],"stale")
+            self.assertEqual(result["attempts"][0]["status"],"stale")
+            self.assertIn("solo per ricerca",result["attempts"][0]["reason"])
 if __name__=="__main__": unittest.main()

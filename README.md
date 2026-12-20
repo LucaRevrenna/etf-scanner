@@ -43,7 +43,7 @@ python scanner.py --tickers SWDA.MI,VUAA.MI
 Le richieste di mercato richiedono rete Yahoo, pacchetti e calendari.
 Gli ETF aggiuntivi sono mantenuti nell'universo degli snapshot del progetto;
 il file config/universe.json è la lista iniziale pilota (ticker da verificare).
-Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità, con diagnostica salvata. La correzione di copertura distingue piccole lacune e grandi interruzioni; un nuovo collaudo reale è necessario.
+Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità, con diagnostica salvata. I controlli successivi hanno confermato che Yahoo restituisce Close e Adj Close nulli nella barra del 18/12/2026 per tutti i 9 ETF, sia a 10 anni sia a 1 mese. Lo storico valido precedente può essere conservato con stato stale per ricerca e replay, non per suggerimenti di acquisto attuali. Nessun prezzo di chiusura stimato o interpolato.
 
 ## Attivazione GitHub – da svolgere solo sul nuovo repository
 1. Repository dedicato: **LucaRevrenna/etf-scanner**, branch main.

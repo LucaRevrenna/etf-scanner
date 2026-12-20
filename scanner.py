@@ -158,7 +158,15 @@ def collect(symbol,category,now):
         except Exception as exc:
             print(symbol,"short-window diagnostic",type(exc).__name__,flush=True)
     df,rejected=clean_price_bars(df)
-    df,quality=check_coverage(df,cal,expected)
+    if df.empty: raise ValueError("Nessuna barra di prezzo valida")
+    # Keep available past history for research without treating it as today's feed.
+    df=df[[stamp.date()<=expected.date() for stamp in df.index]].copy()
+    if df.empty: raise ValueError("Nessuna seduta valida conclusa")
+    last_valid=cal.date_to_session(df.index[-1].date(),direction="none")
+    stale=last_valid.date()!=expected.date()
+    df,quality=check_coverage(df,cal,last_valid if stale else expected)
+    quality["latest_expected_session"]=str(expected.date())
+    quality["latest_available_session"]=str(last_valid.date())
     quality["rejected_price_bars"]=len(rejected)
     quality["recent_rejected_dates"]=[d for d,reason in rejected[-10:]]
     rows=[]
@@ -173,7 +181,7 @@ def collect(symbol,category,now):
     ter=info.get("annualReportExpenseRatio")
     aum=info.get("totalAssets")
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
-    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(aum),"ter":safe_num(ter),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"ok","retail_ucits":"non verificato","quality":quality,"bars":rows}
+    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(aum),"ter":safe_num(ter),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"stale" if stale else "ok","retail_ucits":"non verificato","quality":quality,"bars":rows}
 
 def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"archive"):
     import pandas as pd
@@ -191,8 +199,15 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
         try:
             item=collector(symbol,category,now)
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
-            funds[symbol]=item
-            attempts.append({"symbol":symbol,"status":"ok","quality":item.get("quality")})
+            status=item.get("status")
+            if status not in ("ok","stale"): raise ValueError("Stato dati non valido")
+            if status=="ok" or symbol not in funds or item["bars"][-1][0]>=funds[symbol]["bars"][-1][0]:
+                funds[symbol]=item
+            else:
+                funds[symbol]={**funds[symbol],"status":"stale"}
+            attempt={"symbol":symbol,"status":status,"quality":item.get("quality")}
+            if status=="stale": attempt["reason"]="Chiusura della seduta attesa assente o non valida; storico disponibile solo per ricerca"
+            attempts.append(attempt)
         except (ValueError,ProviderError,KeyError,TypeError,IndexError) as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"error","reason":str(exc)[:180]})
@@ -202,6 +217,11 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
     result={"schema":1,"project":"etf-scanner","updated_at":now.isoformat(),"benchmark":benchmark,"requested_symbols":universe,"funds":[funds[s] for s in universe if s in funds],"attempts":attempts}
     save_snapshot(result,path,archive_dir)
     print(f"ETF: {sum(a['status']=='ok' for a in attempts)}/{len(attempts)} dati aggiornati")
+    for a in attempts:
+        f=funds.get(a["symbol"])
+        print("ETF_RESULT",json.dumps({"symbol":a["symbol"],"status":a["status"],"reason":a.get("reason"),
+             "bars":len(f["bars"]) if f else 0,"last_date":f["bars"][-1][0] if f else None,
+             "quality":a.get("quality")},ensure_ascii=False),flush=True)
     return result
 
 def main():
