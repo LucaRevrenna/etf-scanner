@@ -1,0 +1,41 @@
+# Inventario riutilizzo e isolamento
+
+Sorgente verificata in sola lettura: repository
+LucaRevrenna/pre-pump-scanner-test, branch main, tree
+6b6358d2157b01946d7d2cfe9248732b546388ca.
+Nel repository README e rapporto 5.0.1 attestano la patch post-installazione;
+non è stato eseguito un audit completo dei 372 requisiti originali.
+
+| Origine 5.0.1 | Destinazione 0.1.0 |
+|---|---|
+| storage.py: atomic | shared.py: helper atomico recuperato |
+| market.py: request, ProviderError | shared.py: backoff/circuit breaker recuperati |
+| market.py: complete, CODES | scanner.py: adattamento mercati EUR e sedute chiuse |
+| engine.py: RSI, RVOL, momentum | engine.js: formule adattate |
+| docs/sw.js | docs/sw.js: cache isolata per nome e scope |
+| docs/actions.js | app.js: azioni JS compilate e delegazione senza eval, escaping dati |
+| reports/5.0.1.md, PROJECT.md, README.md, AGENTS.md | vincoli di progetto e tracciabilità |
+| .github/workflows/scan.yml | workflow dedicati; gate sul repository ETF |
+
+Non vengono copiati JSON operativi, dayzero, archivi, portafogli, secret,
+configurazioni, universi azionari o workflow originali in esecuzione.
+Nessuna modifica o chiamata mutativa effettuata su PRE-PUMP SCANNER.
+
+## Roadmap
+1. Repository indipendente, test CI, pubblicazione PWA, collaudo dati Yahoo.
+2. Catalogo ETF UCITS/ETC verificato per ISIN e Fineco; listing preferito EUR,
+   dedup, metadati, verifica liquidità/spread.
+3. Ledger PAC locale, scadenze automatiche, budget mensile e rimanenze,
+   acquisti confermati manualmente, storico di segnali distinto da simulazioni,
+   acquisizione multiportafoglio e benchmark separati.
+4. Analisi regime, macro, flussi, AUM/TER, volatilità e correlazioni/overlap;
+   reperibilità/licenza dati da validare prima dell'uso.
+5. Backtest portfolio-level, confronto benchmark, validazione walk-forward,
+   calibrazione soglie con separazione temporale; costi/slippage/tasse opzionali,
+   test di robustezza. No selezione automatica di strategie solo perché hanno
+   reso di più in passato.
+6. Recupero finestre perse senza segnali retroattivi; notifiche push con
+   secret e topic nuovi, no uso del topic precedente; anti-spam, consegna
+   verificata, log deduplicato, watchdog.
+7. Esportazione backup portabile e test Android PWA/offline; monitoraggio
+   dimensioni archive; segmentazione per data e compressione incrementale.

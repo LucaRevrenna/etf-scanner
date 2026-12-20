@@ -1,0 +1,16 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const E=require("../docs/engine.js");
+const d=E.demo(),b=d.funds[0].bars;
+test("RSI e score finiti",()=>{const m=E.metrics(b);assert(m.rsi>=0&&m.rsi<=100);assert(m.pac>=0&&m.pac<=100);assert(m.dd<=0);});
+test("nessun dato futuro nelle metriche",()=>{const i=500,m=E.metrics(b,i);const changed=b.map((r,j)=>j>i?[r[0],1000,1000,1000,10]:r);assert.deepEqual(E.metrics(changed,i),m);});
+test("validazione barre e date",()=>{assert(E.validBars(b));assert(!E.validBars([b[0],b[0]]));assert(!E.validBars([["2020-01-01",0,2,2,3]]));});
+test("feed assente, demo, stale non sono live",()=>{assert(!E.isRecent(d.funds[0]));assert(!E.isRecent({...d.funds[0],source:"Yahoo Finance",status:"stale"}));});
+test("commissioni e quote intere",()=>{assert.equal(E.fee(100),2.95);assert.equal(E.fee(100000),19);assert.equal(E.fee(100,{rate:0}),0);assert.deepEqual(E.sharesFor(100,50,{rate:.0019,min:2.95,max:19}),{qty:1,fee:2.95,total:52.95});});
+test("stima non supera budget; nessun dato non produce acquisti",()=>{const h=[{symbol:"A",qty:0,target:60},{symbol:"B",qty:0,target:40}];const m=E.metrics(b);m.pac=90;m.trendPoor=false;
+ const p=E.plan(h,{A:{fresh:true,m}}, {available:1000,threshold:65,daysLeft:3,mode:"optimized",rate:.19});
+ assert(p.invested<=1000&&p.remaining>=0);assert.equal(p.rows[1].amount,0);assert(Math.abs(p.invested+p.remaining-1000)<1e-7);
+});
+test("trend debole non propone acquisto alla scadenza",()=>{const m={...E.metrics(b),pac:45,trendPoor:true};const r=E.plan([{symbol:"A",qty:1,target:100}],{A:{fresh:true,m}},{available:1500,threshold:65,daysLeft:0});assert.equal(r.invested,0);});
+test("backtest con uguali versamenti, commissioni e cash non negativo",()=>{const r=E.backtest(b,{monthly:100,years:1});assert.equal(r.length,7);assert(r.every(x=>x.paid===r[0].paid&&x.cash>=-1e-6&&x.fees>=0&&Number.isFinite(x.value)));assert(r.every(x=>x.start===r[0].start&&x.end===r[0].end));});
+test("con zero commissione i costi simulati sono nulli",()=>{const r=E.backtest(b,{monthly:100,years:1,commission:{rate:0}});assert(r.every(x=>x.fees===0));});

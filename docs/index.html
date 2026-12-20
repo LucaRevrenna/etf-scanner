@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#183b31">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ETF Scanner | Investment intelligence</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon192.png" type="image/png"><link rel="apple-touch-icon" href="icon192.png"><link rel="stylesheet" href="style.css">
+<script defer src="engine.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar">
+ <div class="brand"><div class="mark"><span></span><span></span><span></span><span></span></div><div>ETF <b>SCANNER</b><small>Investment intelligence</small></div></div>
+ <nav id="nav" aria-label="Navigazione principale">
+  <button data-view="pac" class="active"><span class="nav-icon">◫</span>PAC Optimizer</button>
+  <button data-view="scanner"><span class="nav-icon">↗</span>ETF Scanner</button>
+  <button data-view="portfolio"><span class="nav-icon">▤</span>Il mio portafoglio</button>
+  <button data-view="market"><span class="nav-icon">◉</span>Market Intelligence</button>
+  <button data-view="backtest"><span class="nav-icon">▥</span>Backtest e strategie</button>
+  <button data-view="history"><span class="nav-icon">◷</span>Storico</button>
+  <button data-view="alerts"><span class="nav-icon">◇</span>Avvisi</button>
+  <button data-view="settings"><span class="nav-icon">⚙</span>Impostazioni</button>
+ </nav>
+ <div class="side-bottom"><div class="side-dot"></div><div><b>Progetto indipendente</b><small>ETF Scanner · v0.1.0</small></div></div>
+</aside>
+<main>
+ <header class="topbar"><div class="mobile-brand"><div class="mark"><span></span><span></span><span></span><span></span></div>ETF SCANNER</div><div id="crumb">Investimenti / PAC Optimizer</div><div class="header-actions"><span class="status" id="data-status">Caricamento…</span><button class="outline small" id="reload" title="Rileggi dati locali">↻ <span>Aggiorna</span></button><button class="outline small" id="install" hidden>Installa app</button></div></header>
+ <div id="banner"></div>
+ <section id="view" aria-live="polite"></section>
+ <div class="footnote">Strumento sperimentale di analisi. I punteggi non sono probabilità né istruzioni di investimento. Nessun ordine viene trasmesso.</div>
+</main>
+</div>
+<dialog id="dialog"><form method="dialog"><button class="x" value="cancel" aria-label="Chiudi">×</button></form><div id="dialog-content"></div></dialog>
+<input type="file" id="file-picker" hidden accept=".json,.csv,text/csv,application/json">
+<div role="status" id="toast" class="toast" hidden></div>
+<noscript>Per usare ETF Scanner abilita JavaScript.</noscript>
+</body></html>

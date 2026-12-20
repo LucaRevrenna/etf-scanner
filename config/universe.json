@@ -1,0 +1,14 @@
+{
+  "benchmark": "SWDA.MI",
+  "universe": [
+    {"symbol":"SWDA.MI","category":"Azionario globale"},
+    {"symbol":"VUAA.MI","category":"USA"},
+    {"symbol":"XNAS.MI","category":"Tecnologia / Nasdaq"},
+    {"symbol":"EIMI.MI","category":"Emergenti"},
+    {"symbol":"URNU.MI","category":"Energia / uranio"},
+    {"symbol":"JEDI.MI","category":"Spazio"},
+    {"symbol":"XDWF.MI","category":"Finanziari"},
+    {"symbol":"AGGH.MI","category":"Obbligazionario"},
+    {"symbol":"XEON.MI","category":"Monetario"}
+  ]
+}

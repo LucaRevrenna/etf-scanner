@@ -1,0 +1,240 @@
+"use strict";
+const $=s=>document.querySelector(s), view=$("#view");
+const E=ETF, KEY="etf-scanner-v010", DEMOKEY=KEY+"-demo";
+const esc=s=>String(s??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
+const number=(x,d=1)=>Number.isFinite(x)?x.toLocaleString("it-IT",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const money=x=>Number.isFinite(x)?x.toLocaleString("it-IT",{style:"currency",currency:"EUR"}):"—";
+const percent=x=>Number.isFinite(x)?(x>0?"+":"")+number(x)+"%":"—";
+const color=x=>Number.isFinite(x)?(x>=0?"positive":"negative"):"";
+const defaults=()=>({holdings:[],settings:{monthly:500,available:500,daysLeft:15,threshold:65,mode:"optimized",rate:.19,minFee:2.95,maxFee:19,theme:"light"},history:[],imports:[],notes:""});
+const jsonSafe=(x)=>JSON.stringify(x,null,2);
+function safeState(x){
+ const d=defaults();if(!x||typeof x!=="object")return d;
+ const set=x.settings||{};
+ const bounded=(v,f,a,b)=>typeof v==="number"&&Number.isFinite(v)?Math.max(a,Math.min(b,v)):f;
+ const s=d.settings;
+ for(const [k,a,b] of [["monthly",0,1e8],["available",0,1e8],["daysLeft",0,60],["threshold",45,95],["rate",0,10],["minFee",0,100],["maxFee",0,1000]])s[k]=bounded(set[k],s[k],a,b);
+ s.maxFee=Math.max(s.maxFee,s.minFee);s.mode=["optimized","dynamic","traditional"].includes(set.mode)?set.mode:s.mode;s.theme=set.theme==="dark"?"dark":"light";
+ const seen=new Set();
+ if(Array.isArray(x.holdings))for(const h of x.holdings.slice(0,200)){
+  const symbol=String(h.symbol||"").toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9.=-]{0,29}$/.test(symbol)||seen.has(symbol))continue;
+  seen.add(symbol);d.holdings.push({symbol,qty:bounded(h.qty,0,0,1e9),cost:bounded(h.cost,0,0,1e9),target:bounded(h.target,0,0,100),commissionFree:h.commissionFree===true});
+ }
+ if(Array.isArray(x.history))d.history=x.history.slice(-300).filter(h=>h&&typeof h.at==="string"&&Array.isArray(h.rows));
+ if(Array.isArray(x.imports))d.imports=x.imports.slice(0,20).filter(f=>f&&typeof f.symbol==="string"&&E.validBars(f.bars)).map(f=>({...f,source:"CSV importato",status:"import",verified_at:null}));
+ d.notes=typeof x.notes==="string"?x.notes.slice(0,10000):"";
+ return d;
+}
+function readLocal(k){try{return safeState(JSON.parse(localStorage.getItem(k)||"null"));}catch{return defaults();}}
+let demoMode=false, state=readLocal(KEY), market={funds:[],attempts:[],benchmark:"SWDA.MI",updated_at:null}, funds={}, tab="pac", filter="momentum", backSymbol="", backYears=3, backResult=[], backBenchmark="", pickerMode="", installEvent=null;
+function persist(){try{localStorage.setItem(demoMode?DEMOKEY:KEY,jsonSafe(state));}catch{toast("Memoria locale piena o non disponibile. Esporta il backup.");}}
+function toast(message){const t=$("#toast");t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},3500);}
+function stat(label,value,sub="",cls=""){return '<div class="stat"><span class="stat-label">'+esc(label)+'</span><span class="value '+cls+'">'+esc(value)+'</span><small>'+esc(sub)+'</small></div>';}
+const head=(title,desc,buttons="")=>'<div class="page-head"><div><h1>'+esc(title)+'</h1><p>'+esc(desc)+'</p></div><div class="actions">'+buttons+'</div></div>';
+const btn=(action,label,cls="outline",value="")=>'<button type="button" class="'+cls+'" data-action="'+action+'" data-value="'+esc(value)+'">'+esc(label)+'</button>';
+const tag=(s)=>'<span class="tag '+esc(s.key)+'">'+esc(s.label)+'</span>';
+const meter=(v,cls="")=>'<progress class="meter '+cls+'" max="100" value="'+(Number.isFinite(v)?E.clamp(v):0)+'" aria-label="Score"></progress>';
+const trendClass=m=>m?.trendPoor?"risk":m?.pac>=state.settings.threshold?"buy":"wait";
+function empty(title,msg,buttons=""){return '<div class="empty"><div class="empty-icon">↗</div><h3>'+esc(title)+'</h3><p>'+esc(msg)+'</p><div class="actions">'+buttons+'</div></div>';}
+function rebuild(){
+ const current=demoMode?E.demo():market;
+ const items=[...current.funds,...state.imports.filter(x=>!current.funds.some(y=>y.symbol===x.symbol))].filter(x=>x&&typeof x.symbol==="string"&&E.validBars(x.bars));
+ const benchmark=items.find(f=>f.symbol===current.benchmark)?.bars||[];
+ funds=Object.fromEntries(items.map(f=>{
+  const m=E.metrics(f.bars,f.bars.length-1,benchmark);
+  return [f.symbol,{...f,m,fresh:demoMode?true:E.isRecent(f)}];
+ }));
+ let changed=false;
+ for(const h of state.holdings){
+  if(funds[h.symbol])continue;
+  const matches=Object.values(funds).filter(f=>f.isin===h.symbol);
+  if(matches.length===1&&!state.holdings.some(o=>o!==h&&o.symbol===matches[0].symbol)){
+    h.symbol=matches[0].symbol;changed=true;
+  }
+ }
+ if(changed)persist();
+}
+function resolveSymbol(raw){
+ const s=raw.trim().toUpperCase();const found=Object.values(funds).find(f=>f.isin===s);
+ return found?.symbol||s;
+}
+function changeTab(next){if(!["pac","scanner","portfolio","market","backtest","history","alerts","settings"].includes(next))return;tab=next;render();window.scrollTo(0,0);}
+function render(){
+ document.body.classList.toggle("dark",state.settings.theme==="dark");
+ document.querySelectorAll("[data-view]").forEach(b=>{b.classList.toggle("active",b.dataset.view===tab);if(b.dataset.view===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
+ const titles={pac:"PAC Optimizer",scanner:"ETF Scanner",portfolio:"Il mio portafoglio",market:"Market Intelligence",backtest:"Backtest e strategie",history:"Storico",alerts:"Avvisi",settings:"Impostazioni"};
+ $("#crumb").textContent="Investimenti / "+titles[tab];
+ const st=$("#data-status");st.className="status"+(demoMode?" demo":Object.values(funds).some(f=>f.fresh)?" live":"");st.textContent=demoMode?"Dati simulati":Object.values(funds).some(f=>f.fresh)?"Ultima seduta verificata":"Dati da collegare";
+ $("#banner").innerHTML=demoMode?'<div class="notice amber"><div><strong>Modalità dimostrativa</strong>Simulazioni con serie sintetiche, nessun prezzo o segnale reale. Il portafoglio demo è separato.</div>'+btn("demo","Torna ai dati reali","outline small")+'</div>':(!Object.values(funds).some(f=>f.fresh)?'<div class="notice"><div><strong>Nessuna quotazione verificata disponibile</strong>Puoi configurare il portafoglio e fare prove con dati dimostrativi. I segnali reali restano sospesi finché la scansione non è collegata.</div>'+btn("demo","Prova la demo","secondary small")+'</div>':"");
+ const renderer={pac,scanner,portfolio,marketPage,market:marketPage,backtest:backtestPage,history:historyPage,alerts,settings:settingsPage}[tab];
+ view.innerHTML=renderer();if(tab==="backtest"&&backResult.length)drawChart();
+}
+function pac(){
+ const h=state.holdings, s=state.settings,p=E.plan(h,funds,s);
+ const shown=demoMode?"Esempio simulato":"Stima a prezzi di chiusura";
+ const rows=p.rows.map(r=>'<tr><td><b>'+esc(r.symbol)+'</b><span class="cell-name">'+esc(r.fund?.name||"In attesa di identificazione")+'</span></td><td><div class="meter-label"><span>'+esc(r.fund?.fresh&&r.m?number(r.m.pac,0)+"/100":"—")+'</span></div>'+meter(r.fund?.fresh?r.m?.pac:null,trendClass(r.m))+'</td><td>'+tag(r.sig)+'</td><td>'+number(r.goal*100,1)+'%</td><td><b>'+money(r.amount)+'</b><span class="cell-name">'+number(r.qtySuggested,0)+' quote</span></td><td>'+btn("details","Analisi","outline small",r.symbol)+'</td></tr>').join("");
+ const allocation=p.rows.filter(r=>r.amount>0);
+ const config='<form id="pac-form" class="form-grid"><div class="field"><label for="monthly">Budget mensile (€)</label><input id="monthly" name="monthly" type="number" min="0" max="100000000" step="1" value="'+s.monthly+'" required></div><div class="field"><label for="available">Disponibile ora (€)</label><input id="available" name="available" type="number" min="0" max="100000000" step="0.01" value="'+s.available+'" required></div><div class="field"><label for="daysLeft">Giorni alla scadenza</label><input id="daysLeft" name="daysLeft" type="number" min="0" max="60" step="1" value="'+s.daysLeft+'" required></div><div class="field"><label for="threshold">Soglia PAC Score</label><input id="threshold" name="threshold" type="number" min="45" max="95" step="1" value="'+s.threshold+'" required></div><div class="field span2"><label for="mode">Strategia</label><select name="mode" id="mode">'+[["optimized","PAC ottimizzato"],["traditional","PAC tradizionale"],["dynamic","PAC dinamico"]].map(([k,l])=>'<option value="'+k+'" '+(s.mode===k?"selected":"")+'>'+l+'</option>').join("")+'</select></div><button class="primary span2" type="submit">Ricalcola piano</button></form>';
+ return head("PAC Optimizer","Valuta il momento di acquisto degli ETF che hai scelto.",btn("add","＋ Aggiungi ETF","primary")+btn("copy","Copia analisi"))+
+ '<div class="stats">'+stat("Budget disponibile",money(p.budget),"Liquidità impostata")+stat("Acquisti stimati",money(p.invested),shown,p.invested?"positive":"")+stat("Da conservare",money(p.remaining),"Non investita nel piano")+stat("ETF monitorati",h.length, p.rows.filter(r=>r.fund?.fresh).length+" con dati aggiornati")+'</div>'+
+ '<div class="main-grid"><div><div class="panel"><div class="panel-head"><div><h2>Finestra di acquisto</h2><p>Score, stato, peso obiettivo e stima di acquisto</p></div>'+btn("record","Salva fotografia","outline small")+'</div>'+
+ (h.length?'<div class="table-wrap"><table><thead><tr><th>ETF</th><th>PAC Score</th><th>Stato</th><th>Target</th><th>Importo</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="message">Il piano alloca solo la quota di budget destinata agli ETF idonei. '+(p.complete?"Tiene conto anche delle posizioni.":"Valori incompleti: pesi applicati al budget, non ribilanciamento completo.")+' Identità UCITS e disponibilità Fineco vanno confermate.</div>':empty("Aggiungi i tuoi ETF","Inserisci ticker (es. SWDA.MI) o ISIN per monitorare il portafoglio. I dati personali restano nel browser.",btn("add","Aggiungi il primo ETF","primary")))+'</div>'+
+ '<div class="panel"><div class="panel-head"><div><h2>Ripartizione del budget</h2><p>Importi comprensivi di commissione stimata</p></div><b>'+money(p.estimatedFees)+' costi</b></div>'+
+ (allocation.length?allocation.map(r=>'<div class="row split"><b>'+esc(r.symbol)+'</b><b>'+money(r.amount)+'</b></div>'+meter(p.budget?r.amount/p.budget*100:0)).join(""):"<p class='muted'>Nessun acquisto stimato.</p>")+'<div class="row split"><span>Liquidità residua</span><b>'+money(p.remaining)+'</b></div>'+meter(p.budget?p.remaining/p.budget*100:0,"wait")+'</div></div><div><div class="panel"><div class="panel-head"><div><h2>Configura il PAC</h2><p>Modifica i parametri, poi ricalcola</p></div></div>'+config+'<div class="gap"></div><p class="tiny">Giorni alla scadenza: parametro manuale per questa versione. Il sistema non trasferisce denaro, non esegue ordini e non scala automaticamente il budget.</p></div><div class="panel"><h2>Come leggere il punteggio</h2><p class="tiny">Il PAC Score combina condizioni tecniche, non stima la probabilità di guadagno.</p><div class="row split">'+tag({key:"buy",label:"Finestra candidata"})+'<b>≥ '+s.threshold+'</b></div><div class="gap"></div><div class="row split">'+tag({key:"watch",label:"In osservazione"})+'<b>'+Math.max(0,s.threshold-15)+'–'+(s.threshold-1)+'</b></div><div class="gap"></div><div class="row split">'+tag({key:"risk",label:"Trend debole"})+'<span class="tiny">Sospeso</span></div><details><summary>Componenti del PAC Score</summary>'+["Correzione dai massimi · 30%","RSI · 25%","Trend a 200 sedute · 20%","Recupero recente · 15%","Volatilità · 10%"].map(x=>'<p class="tiny">'+x+'</p>').join("")+'</details></div></div></div>';
+}
+function portfolio(){
+ const rows=state.holdings.map(h=>{
+  const f=funds[h.symbol],m=f?.m,value=m&&f.fresh?h.qty*m.price:null,pl=Number.isFinite(value)&&h.qty>0&&h.cost>0?value-h.qty*h.cost:null;
+  return '<tr><td><b>'+esc(h.symbol)+'</b><span class="cell-name">'+esc(f?.isin||"ISIN da verificare")+'</span></td><td>'+number(h.qty,3)+'</td><td>'+money(h.cost)+'</td><td>'+money(value)+'</td><td class="'+color(pl)+'">'+money(pl)+'</td><td>'+number(h.target,1)+'%</td><td>'+btn("edit","Modifica","outline small",h.symbol)+' '+btn("remove","Rimuovi","danger-btn small",h.symbol)+'</td></tr>';
+ }).join("");
+ const p=E.plan(state.holdings,funds,state.settings);
+ return head("Il mio portafoglio","Le posizioni vengono salvate esclusivamente sul dispositivo.",btn("add","＋ Aggiungi ETF","primary")+btn("exportBackup","Backup JSON"))+
+ '<div class="stats">'+stat("ETF",state.holdings.length,"Posizioni locali")+stat("Valore noto",p.complete?money(p.totalKnown):"—",p.complete?"Totale ai prezzi disponibili":"Dati incompleti")+stat("Obiettivi",number(state.holdings.reduce((a,h)=>a+h.target,0),1)+"%","Pesi normalizzati nel piano")+stat("Valori aggiornati",p.rows.filter(r=>r.fund?.fresh).length,"Posizioni con data valida")+'</div><div class="panel"><div class="panel-head"><h2>Posizioni</h2></div>'+
+ (rows?'<div class="table-wrap"><table><thead><tr><th>Strumento / ISIN</th><th>Quote</th><th>Prezzo medio</th><th>Valore</th><th>P/L nominale</th><th>Target</th><th>Gestisci</th></tr></thead><tbody>'+rows+'</tbody></table></div>':empty("Nessuna posizione","Puoi aggiungere un ETF anche con zero quote, se vuoi iniziare a monitorarlo.",btn("add","Aggiungi ETF","primary")))+'</div><div class="panel"><h2>Protezione dei dati</h2><p class="muted">Il portafoglio, le quantità e gli importi non vengono inviati a GitHub. Se un ETF non è presente nello scanner, puoi esportare soltanto l’elenco dei ticker da aggiungere all’universo pubblico.</p><div class="actions">'+btn("exportSymbols","Esporta solo ticker")+btn("importBackup","Ripristina backup")+'</div></div>';
+}
+const filters=[["momentum","Momentum"],["reversal","Inversione"],["breakScore","Breakout"],["rotation","Rotazione"],["exit","Rischio uscita"],["pac","PAC Score"]];
+function chartSpark(b){const a=b.slice(-65).map(r=>r[3]);if(a.length<2)return"";let lo=Math.min(...a),hi=Math.max(...a);if(hi===lo)hi=lo+1;const points=a.map((v,i)=>(i/(a.length-1)*250).toFixed(2)+","+(48-(v-lo)/(hi-lo)*40).toFixed(2)).join(" ");return '<svg class="chart" viewBox="0 0 250 54" aria-label="Andamento ultime sedute"><polyline points="'+points+'" fill="none" stroke="'+(a.at(-1)>=a[0]?"#15917c":"#cc7468")+'" stroke-width="2.3"/></svg>';}
+function dedup(items){const seen=new Set();return items.filter(f=>{const k=f.isin||f.symbol;if(seen.has(k))return false;seen.add(k);return true;});}
+function card(f){
+ const m=f.m,score=m?.[filter],ready=f.fresh,display=ready&&Number.isFinite(score);
+ return '<article class="fund-card"><div class="fund-title"><div class="fund-logo">'+esc(f.symbol.slice(0,4))+'</div><div class="grow"><div class="ticker">'+esc(f.symbol)+'</div><div class="fund-name">'+esc(f.name)+'</div></div><div><div class="fund-price">'+money(m.price)+'</div><div class="subtle">'+esc(m.date)+'</div></div></div>'+chartSpark(f.bars)+'<div class="meter-label"><span>'+esc(filters.find(x=>x[0]===filter)?.[1])+'</span><b>'+(display?number(score,0)+"/100":"—")+'</b></div>'+meter(display?score:null)+'<div class="fund-metrics"><div><span>20 sedute</span><b class="'+color(m.m20)+'">'+percent(m.m20)+'</b></div><div><span>RSI</span><b>'+number(m.rsi)+'</b></div><div><span>Drawdown</span><b class="negative">'+percent(m.dd)+'</b></div></div><div class="row split">'+tag(ready?E.signal(m,state.settings.threshold):{key:"missing",label:"Solo storico"})+btn("details","Analisi","outline small",f.symbol)+'</div></article>';
+}
+function scanner(){
+ const list=dedup(Object.values(funds)).filter(f=>f.m).sort((a,b)=>(b.fresh?1:0)-(a.fresh?1:0)||(b.m[filter]??-1)-(a.m[filter]??-1));
+ return head("ETF Scanner","Confronta momentum, inversioni, breakout e rischio tra gli ETF disponibili.",btn("exportSymbols","Esporta ticker")+btn("refresh","Rileggi dati","primary"))+
+ '<div class="stats">'+stat("ETF analizzabili",list.length,"Storico sufficiente")+stat("Aggiornati",list.filter(f=>f.fresh).length,"Sedute concluse")+stat("PAC candidati",list.filter(f=>f.fresh&&E.signal(f.m,state.settings.threshold).key==="buy").length,"Soglia impostata")+stat("Fonte",demoMode?"Demo":"Yahoo","ETF EUR · elenco pilota")+'</div>'+
+ '<div class="filter-bar">'+filters.map(([k,l])=>'<button type="button" data-action="filter" data-value="'+k+'" class="'+(k===filter?"selected":"")+'">'+l+'</button>').join("")+'</div>'+
+ (list.length?'<div class="cards">'+list.map(card).join("")+'</div>':empty("Scanner in attesa di dati","Il workflow indipendente acquisisce dati di fine seduta. Puoi importare uno storico CSV oppure provare la demo.",btn("importCsv","Importa CSV")+btn("demo","Prova demo","primary")))+
+ '<div class="gap"></div><div class="panel"><h2>Copertura dell’universo</h2><p class="tiny">Universo iniziale circoscritto. Tipologia ETF e quotazione EUR vengono verificate dal provider; UCITS, negoziabilità Fineco, spread, flussi e copertura completa richiedono fonti aggiuntive. Gli ETC sono esclusi in questa versione.</p></div>';
+}
+function marketPage(){
+ const groups={};for(const f of dedup(Object.values(funds)).filter(x=>x.m&&x.fresh)){const k=f.category||"Non classificato";(groups[k]??=[]).push(f);}
+ const rows=Object.entries(groups).map(([name,group])=>({name,n:group.length,m20:group.reduce((a,f)=>a+f.m.m20,0)/group.length,m60:group.reduce((a,f)=>a+f.m.m60,0)/group.length,relative:group.every(f=>f.m.relative!==null)?group.reduce((a,f)=>a+f.m.relative,0)/group.length:null})).sort((a,b)=>b.m60-a.m60);
+ return head("Market Intelligence","Forza dei gruppi disponibili rispetto al benchmark.")+
+ '<div class="panel"><div class="panel-head"><div><h2>Rotazione per categoria</h2><p>Media equiponderata dei soli ETF con dati aggiornati · Benchmark '+esc(demoMode?"DEMO-WORLD":market.benchmark)+'</p></div></div>'+(rows.length?'<div class="table-wrap"><table><thead><tr><th>Categoria</th><th>ETF</th><th>20 sedute</th><th>60 sedute</th><th>Forza relativa</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+r.n+'</td><td class="'+color(r.m20)+'">'+percent(r.m20)+'</td><td class="'+color(r.m60)+'">'+percent(r.m60)+'</td><td class="'+color(r.relative)+'">'+percent(r.relative)+'</td></tr>').join("")+'</tbody></table></div>':empty("Copertura insufficiente","La rotazione richiede serie temporali aggiornate e confrontabili.",btn("demo","Prova demo")))+
+ '<div class="message">Le performance di prezzo non dimostrano flussi di capitale in entrata o uscita. Le classificazioni sono quelle dell’universo configurato, non una copertura dell’intero mercato.</div></div>';
+}
+function backtestPage(){
+ const list=Object.values(funds).filter(f=>f.bars.length>=250);
+ if(!list.some(f=>f.symbol===backSymbol))backSymbol=list[0]?.symbol||"";
+ const canRun=!!backSymbol;
+ const result=backResult.length>0;
+ return head("Backtest e strategie","Confronta sette regole PAC con versamenti uguali e commissioni.")+
+ '<div class="panel"><form id="backtest-form" class="form-grid"><div class="field"><label for="back-symbol">ETF da simulare</label><select id="back-symbol" name="symbol">'+(list.length?list.map(f=>'<option value="'+esc(f.symbol)+'" '+(f.symbol===backSymbol?"selected":"")+'>'+esc(f.symbol+" — "+f.name)+'</option>').join(""):'<option value="">Nessuno storico</option>')+'</select></div><div class="field"><label for="years">Periodo richiesto</label><select id="years" name="years">'+[1,3,5,10].map(n=>'<option '+(backYears===n?"selected":"")+' value="'+n+'">'+n+' anni</option>').join("")+'</select></div><div class="field"><label>Versamento mensile</label><input readonly value="'+esc(money(state.settings.monthly))+'"></div><button type="submit" class="primary" '+(canRun?"":"disabled")+'>Esegui backtest</button></form><p class="tiny">I segnali usano soltanto la seduta precedente; acquisti all’apertura successiva con quote frazionarie rettificate (proxy total return), costi Fineco stimati, nessuna tassazione. Durata effettiva mostrata nella tabella. Non equivale alla replica di ordini reali.</p></div>'+
+ (result?'<div class="panel"><div class="panel-head"><div><h2>Capitale nel tempo · '+esc(backBenchmark)+'</h2><p>'+esc(backResult[0].start+' → '+backResult[0].end)+'</p></div>'+btn("exportBacktest","Esporta risultati","outline small")+'</div><div id="chart-holder"></div></div><div class="panel"><h2>Portafogli virtuali · confronto storico</h2><div class="gap"></div><div class="table-wrap"><table><thead><tr><th>Strategia</th><th>Versato</th><th>Valore finale</th><th>P/L vs versato</th><th>Drawdown TWR</th><th>Costi</th><th>Liquidità</th></tr></thead><tbody>'+[...backResult].sort((a,b)=>b.value-a.value).map(r=>'<tr><td><b>'+esc(r.label)+'</b><span class="cell-name">'+r.trades+' acquisti</span></td><td>'+money(r.paid)+'</td><td><b>'+money(r.value)+'</b></td><td class="'+color(r.returnPct)+'">'+percent(r.returnPct)+'</td><td class="negative">'+percent(r.maxDD)+'</td><td>'+money(r.fees)+'</td><td>'+money(r.cash)+'</td></tr>').join("")+'</tbody></table></div><p class="tiny">Il miglior risultato passato non prova un vantaggio futuro. Non vengono ottimizzate automaticamente le soglie né promossi i modelli.</p></div>':empty("Nessun backtest eseguito",canRun?"Scegli un ETF e avvia il confronto.":"Per iniziare importa uno storico o apri la simulazione dimostrativa.",canRun?"":btn("importCsv","Importa storico")+btn("demo","Prova demo")));
+}
+function drawChart(){
+ const holder=$("#chart-holder");if(!holder)return;
+ const palette=["#657e9a","#b07d42","#087e80","#7d5bb0","#b65776","#6d994a","#2c67b3"];
+ const ref=backResult[0].equity, count=ref.length;if(count<2)return;
+ const max=Math.max(...backResult.flatMap(r=>r.equity.map(e=>e.value)),...ref.map(e=>e.paid),1)*1.05;
+ const x=i=>58+i/(count-1)*615,y=v=>235-v/max*205;
+ let svg='<svg class="chart" viewBox="0 0 700 265" aria-label="Grafico capitale virtuale">';
+ for(let k=0;k<=4;k++){const v=max*k/4;svg+='<line x1="58" x2="673" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#d7e1e8" stroke-width="1"/><text x="54" y="'+(y(v)+3)+'" text-anchor="end" class="chart-label">'+number(v/1000,0)+'k €</text>';}
+ for(let k=0;k<4;k++){const i=Math.round((count-1)*k/3);svg+='<text x="'+x(i)+'" y="253" text-anchor="'+(k===0?"start":k===3?"end":"middle")+'" class="chart-label">'+esc(ref[i].date.slice(0,7))+'</text>';}
+ const step=Math.max(1,Math.floor(count/250)),pathFor=(arr,field)=>arr.map((r,i)=>i%step===0||i===count-1?(i===0?"M":"L")+x(i).toFixed(2)+" "+y(r[field]).toFixed(2):"").filter(Boolean).join(" ");
+ svg+='<path d="'+pathFor(ref,"paid")+'" fill="none" stroke="#95a0ab" stroke-width="1.5" stroke-dasharray="4 4"/>';
+ backResult.forEach((r,i)=>svg+='<path d="'+pathFor(r.equity,"value")+'" fill="none" stroke="'+palette[i]+'" stroke-width="'+(r.key==="optimized"?3:1.55)+'"/>');svg+='</svg>';
+ holder.innerHTML=svg+'<div class="legend">'+backResult.map((r,i)=>'<span><svg width="11" height="9" viewBox="0 0 11 9"><circle cx="4.5" cy="4.5" r="4" fill="'+palette[i]+'"/></svg> '+esc(r.label)+'</span>').join("")+'<span>– – Capitale versato</span></div>';
+}
+function historyPage(){
+ return head("Storico delle analisi","Fotografie salvate sul dispositivo, senza ricostruire segnali retroattivi.",btn("record","Salva fotografia","primary")+btn("exportHistory","Esporta storico"))+
+ '<div class="panel">'+(state.history.length?'<div class="table-wrap"><table><thead><tr><th>Data acquisizione</th><th>ETF</th><th>Score</th><th>Stato</th><th>Data quotazione</th></tr></thead><tbody>'+[...state.history].reverse().flatMap(a=>a.rows.map(r=>'<tr><td>'+esc(new Date(a.at).toLocaleString("it-IT"))+'</td><td>'+esc(r.symbol)+'</td><td>'+number(r.score,0)+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.date)+'</td></tr>')).join("")+'</tbody></table></div>':empty("Storico vuoto","Le fotografie vengono salvate solo quando sono disponibili dati validi.",btn("record","Salva fotografia")) )+'</div>';
+}
+function alerts(){
+ const rows=E.plan(state.holdings,funds,state.settings).rows.filter(r=>r.fund?.fresh&&r.sig.key==="buy");
+ return head("Avvisi","Finestre PAC candidate per gli ETF monitorati.",btn("notify","Test notifica locale","primary"))+
+ '<div class="panel"><div class="panel-head"><h2>Avvisi attivi</h2><span class="tag">'+rows.length+'</span></div>'+ (rows.length?rows.map(r=>'<div class="alert-item"><div class="row split"><b>'+esc(r.symbol)+'</b>'+tag(r.sig)+'</div><p class="muted">PAC Score '+r.m.pac+'/100 · Seduta '+esc(r.m.date)+' · Stima '+money(r.amount)+'</p>'+btn("details","Apri analisi","outline small",r.symbol)+'</div>').join(""):empty("Nessun avviso attivo","Quando arriveranno dati validi e un ETF supererà la soglia, apparirà qui."))+'</div><div class="panel"><h2>Consegna notifiche</h2><p class="muted">Il test locale funziona se il browser concede il permesso. Le notifiche server a telefono chiuso, compresa l’eventuale integrazione ntfy, non sono ancora configurate: serve un canale separato e una verifica di consegna.</p></div>';
+}
+function settingsPage(){
+ const s=state.settings, data=demoMode?E.demo():market;
+ return head("Impostazioni e diagnostica","Parametri indipendenti, backup e stato del flusso dati.")+
+ '<div class="main-grid"><div><div class="panel"><div class="panel-head"><h2>Commissioni di acquisto</h2></div><form id="fees-form" class="form-grid"><div class="field"><label for="rate">Percentuale (%)</label><input id="rate" name="rate" type="number" min="0" max="10" step=".01" value="'+s.rate+'" required></div><div class="field"><label for="minFee">Minimo (€)</label><input id="minFee" name="minFee" type="number" min="0" max="100" step=".01" value="'+s.minFee+'" required></div><div class="field"><label for="maxFee">Massimo (€)</label><input id="maxFee" name="maxFee" type="number" min="0" max="1000" step=".01" value="'+s.maxFee+'" required></div><div class="field"><label for="theme">Tema</label><select id="theme" name="theme"><option value="light" '+(s.theme==="light"?"selected":"")+'>Chiaro</option><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Scuro</option></select></div><button class="primary span2" type="submit">Salva impostazioni</button></form><p class="tiny">Tariffa predefinita esemplificativa, da confermare con il broker. Puoi correggerla e indicare i singoli ETF senza commissione nel portafoglio.</p></div><div class="panel"><h2>Backup e importazione</h2><p class="muted">Esportazione locale dei dati. Non include segreti o credenziali.</p><div class="actions">'+btn("exportBackup","Esporta backup")+btn("importBackup","Ripristina backup")+btn("exportSymbols","Esporta universo")+btn("importCsv","Importa CSV")+'</div></div><div class="panel"><h2>Ottimizza algoritmo</h2><p class="muted">Esporta risultati e copia il prompt per confrontare le regole con ChatGPT. Nessuna modifica automatica dei parametri.</p><div class="actions">'+btn("optPrompt","Copia prompt")+btn("exportBacktest","Esporta backtest")+'</div></div></div><div><div class="panel"><h2>Diagnostica</h2><div class="gap"></div><div class="row split"><span>Ultimo tentativo</span><b>'+esc(data.updated_at?new Date(data.updated_at).toLocaleString("it-IT"):"Non eseguito")+'</b></div><div class="gap"></div><div class="row split"><span>Successi</span><b>'+data.attempts.filter(a=>a.status==="ok").length+'</b></div><div class="gap"></div><div class="row split"><span>Errori provider/dati</span><b>'+data.attempts.filter(a=>a.status!=="ok").length+'</b></div>'+data.attempts.filter(a=>a.status!=="ok").map(a=>'<p class="tiny">'+esc(a.symbol+": "+(a.reason||"Errore"))+'</p>').join("")+'<div class="gap"></div>'+btn("refresh","Rileggi snapshot","secondary")+'</div><div class="panel"><h2>Versione 0.1.0</h2><p class="tiny">Prima base sperimentale · archivio dati dedicato, workflow GitHub separato e PWA. La copertura e il feed live vanno verificati prima dell’uso operativo.</p></div></div></div>';
+}
+function dialog(html){$("#dialog-content").innerHTML=html;$("#dialog").showModal();}
+function closeDialog(){$("#dialog").close();}
+function holdingForm(symbol){
+ const h=state.holdings.find(x=>x.symbol===symbol);
+ const options=Object.values(funds).map(f=>'<option value="'+esc(f.symbol)+'">'+esc(f.name)+'</option>').join("");
+ dialog('<h2>'+(h?"Modifica ETF":"Aggiungi ETF")+'</h2><p class="muted">Usa il ticker Yahoo comprensivo della borsa (es. .MI) oppure un ISIN. Se non corrisponde a un ETF già identificato rimarrà in attesa.</p><form id="holding-form" class="form-grid"><input type="hidden" name="original" value="'+esc(h?.symbol||"")+'"><div class="field span2"><label for="symbol">Ticker o ISIN</label><input name="symbol" id="symbol" required maxlength="30" list="ticker-options" value="'+esc(h?.symbol||"")+'" placeholder="SWDA.MI"><datalist id="ticker-options">'+options+'</datalist></div><div class="field"><label for="qty">Quote possedute</label><input id="qty" name="qty" type="number" step=".001" min="0" max="1000000000" required value="'+(h?.qty??0)+'"></div><div class="field"><label for="cost">Prezzo medio (€)</label><input id="cost" name="cost" type="number" step=".01" min="0" max="1000000000" required value="'+(h?.cost??0)+'"></div><div class="field"><label for="target">Peso obiettivo (%)</label><input id="target" name="target" type="number" step=".1" min="0" max="100" required value="'+(h?.target??0)+'"></div><div class="field"><label class="check"><input name="commissionFree" type="checkbox" '+(h?.commissionFree?"checked":"")+'> Commissione zero</label></div><button type="submit" class="primary span2">Salva ETF</button></form>');
+}
+function details(symbol){
+ const f=funds[symbol],m=f?.m;
+ if(!m){dialog('<h2>'+esc(symbol)+'</h2><p class="muted">Non ci sono dati sufficienti. Aggiungi il ticker all’universo della scansione oppure importa uno storico.</p><div class="actions">'+btn("exportSymbols","Esporta ticker")+btn("importCsv","Importa CSV")+'</div>');return;}
+ const sig=f.fresh?E.signal(m,state.settings.threshold):{key:"missing",label:"Solo storico / dati non aggiornati"};
+ dialog('<h2>'+esc(symbol)+'</h2><p class="muted">'+esc(f.name)+'</p><div class="row split">'+tag(sig)+'<div><span class="score-num">'+(f.fresh?m.pac:"—")+'</span><span class="muted"> /100</span></div></div>'+meter(f.fresh?m.pac:null,trendClass(m))+chartSpark(f.bars)+'<div class="fund-metrics">'+[["Prezzo chiusura",money(m.price)],["RSI",number(m.rsi)],["Drawdown",percent(m.dd)],["20 sedute",percent(m.m20)],["60 sedute",percent(m.m60)],["Forza rel.",percent(m.relative)],["Distanza SMA200",percent(m.dist200)],["RVOL",number(m.rvol,2)],["Volatilità ann.",number(m.volatility)+"%"]].map(([l,v])=>'<div><span>'+l+'</span><b>'+esc(v)+'</b></div>').join("")+'</div><p class="tiny">Seduta: '+esc(m.date)+' · Fonte: '+esc(f.source)+' · ISIN: '+esc(f.isin||"non confermato")+' · '+esc(f.currency||"")+' · UCITS / Fineco: non verificati.</p><details open><summary>Componenti del PAC Score</summary>'+m.weights.map(w=>'<div class="gap"></div><div class="meter-label"><span>'+esc(w.label)+' · '+w.weight+'%</span><b>'+number(w.value,0)+'/100</b></div>'+meter(w.value)).join("")+'</details><div class="gap"></div><div class="actions">'+btn("copySymbol","Copia analisi","secondary",symbol)+btn("addFrom","Aggiungi al portafoglio","outline",symbol)+'</div>');
+}
+function download(name,data,type="application/json"){const blob=new Blob([typeof data==="string"?data:jsonSafe(data)],{type});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+async function copy(value){try{await navigator.clipboard.writeText(value);}catch{const t=document.createElement("textarea");t.value=value;document.body.append(t);t.select();const ok=document.execCommand("copy");t.remove();if(!ok){toast("Impossibile copiare automaticamente.");return;}}toast("Copiato");}
+function record(){const rows=E.plan(state.holdings,funds,state.settings).rows.filter(r=>r.fund?.fresh&&r.m).map(r=>({symbol:r.symbol,score:r.m.pac,date:r.m.date,status:r.sig.label}));if(!rows.length){toast("Nessun dato aggiornato da archiviare.");return;}const prev=state.history.at(-1);if(prev&&JSON.stringify(prev.rows)===JSON.stringify(rows)){toast("Fotografia già presente.");return;}state.history.push({at:new Date().toISOString(),rows});persist();toast("Fotografia salvata");render();}
+function openPicker(mode){pickerMode=mode;const p=$("#file-picker");p.accept=mode==="csv"?".csv,text/csv":".json,application/json";p.value="";p.click();}
+async function refresh(){try{const r=await fetch("market.json",{cache:"no-cache"});if(!r.ok)throw Error();const d=await r.json();if(d.schema!==1||d.project!=="etf-scanner"||!Array.isArray(d.funds)||!Array.isArray(d.attempts))throw Error();market=d;if(r.headers.get("X-Offline")==="1")market.funds=market.funds.map(f=>({...f,status:"stale"}));}catch{toast("Snapshot non disponibile. Nessun segnale nuovo.");market.funds=market.funds.map(f=>({...f,status:"stale"}));}
+ rebuild();render();}
+function exportSymbols(){const universe=state.holdings.map(h=>h.symbol).filter(s=>!/^DEMO-/.test(s)&&!(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(s)));if(!universe.length){toast("Nessun ticker reale esportabile.");return;}download("etf-universe-tickers.txt",universe.join(","),"text/plain");}
+function showDemo(){
+ const next=!demoMode;demoMode=next;state=readLocal(next?DEMOKEY:KEY);if(next&&!state.holdings.length){state.holdings=[{symbol:"DEMO-WORLD",qty:22,cost:101,target:60,commissionFree:true},{symbol:"DEMO-SECTOR",qty:6,cost:82,target:25,commissionFree:false},{symbol:"DEMO-BOND",qty:12,cost:95,target:15,commissionFree:false}];persist();}
+ backResult=[];backSymbol="";rebuild();render();}
+document.addEventListener("click",async ev=>{
+ const b=ev.target.closest("button");if(!b)return;
+ if(b.dataset.view){changeTab(b.dataset.view);return;}
+ const a=b.dataset.action,v=b.dataset.value;
+ if(!a)return;
+ if(a==="add"||a==="edit")holdingForm(v);
+ if(a==="addFrom"){closeDialog();if(state.holdings.some(h=>h.symbol===v)){toast("ETF già presente");return;}holdingForm("");$("#symbol").value=v;}
+ if(a==="remove"){dialog('<h2>Rimuovere '+esc(v)+'?</h2><p>La posizione sarà cancellata da questo portafoglio locale.</p>'+btn("confirmRemove","Rimuovi","danger-btn",v));}
+ if(a==="confirmRemove"){state.holdings=state.holdings.filter(h=>h.symbol!==v);persist();closeDialog();render();}
+ if(a==="details")details(v);
+ if(a==="demo")showDemo();
+ if(a==="filter"){filter=v;render();}
+ if(a==="refresh")await refresh();
+ if(a==="record")record();
+ if(a==="exportBackup")download("etf-scanner-backup"+(demoMode?"-demo":"")+".json",{project:"etf-scanner",demo:demoMode,state});
+ if(a==="exportHistory")download("etf-scanner-history.json",state.history);
+ if(a==="exportSymbols")exportSymbols();
+ if(a==="exportBacktest"){if(!backResult.length){toast("Esegui prima un backtest.");return;}download("etf-backtest-"+backBenchmark+".json",{demo:demoMode,symbol:backBenchmark,results:backResult});}
+ if(a==="importBackup")openPicker("backup");
+ if(a==="importCsv"){if($("#dialog").open)closeDialog();openPicker("csv");}
+ if(a==="copy")copy("Analizza criticamente questo PAC sperimentale. Non trattare gli score come probabilità. "+jsonSafe({demo:demoMode,data: E.plan(state.holdings,funds,state.settings).rows.map(r=>({symbol:r.symbol,score:r.fund?.fresh?r.m?.pac:null,date:r.m?.date,amount:r.amount,status:r.sig.label}))}));
+ if(a==="copySymbol")copy("Analizza criticamente l'ETF senza dare per certi i segnali. "+jsonSafe({demo:demoMode,symbol:v,metrics:funds[v]?.m,source:funds[v]?.source,verified:funds[v]?.fresh}));
+ if(a==="optPrompt")copy("Valuta il backtest allegato, confronta costi, liquidità, rischio e benchmark PAC tradizionale. Controlla bias e sensibilità. Non promuovere automaticamente nuove soglie. Proponi un test fuori campione.");
+ if(a==="notify"){
+  if(!("Notification"in window)){toast("Notifiche non supportate dal browser.");return;}
+  try{const permission=await Notification.requestPermission();if(permission!=="granted"){toast("Permesso non concesso.");return;}const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.showNotification("ETF Scanner",{body:"Notifica locale di prova, nessun segnale di mercato."});else new Notification("ETF Scanner",{body:"Notifica locale di prova."});toast("Notifica di test richiesta al browser.");}catch{toast("Notifica locale non disponibile.");}
+ }
+});
+document.addEventListener("submit",ev=>{
+ const f=ev.target;if(!["pac-form","holding-form","fees-form","backtest-form"].includes(f.id))return;ev.preventDefault();const d=new FormData(f);
+ const n=k=>Number(d.get(k));
+ if(f.id==="pac-form"){Object.assign(state.settings,{monthly:n("monthly"),available:n("available"),daysLeft:n("daysLeft"),threshold:n("threshold"),mode:d.get("mode")});backResult=[];persist();render();toast("Piano ricalcolato");}
+ if(f.id==="fees-form"){if(n("maxFee")<n("minFee")){toast("Il massimo non può essere inferiore al minimo");return;}Object.assign(state.settings,{rate:n("rate"),minFee:n("minFee"),maxFee:n("maxFee"),theme:d.get("theme")});backResult=[];persist();render();toast("Impostazioni salvate");}
+ if(f.id==="holding-form"){const symbol=resolveSymbol(String(d.get("symbol")));const original=String(d.get("original"));
+  if(!/^[A-Z0-9][A-Z0-9.=-]{0,29}$/.test(symbol)){toast("Ticker o ISIN non valido");return;}
+  const existing=state.holdings.some(h=>h.symbol!==original&&(h.symbol===symbol||(funds[symbol]?.isin&&funds[h.symbol]?.isin===funds[symbol].isin)));
+  if(existing){toast("ETF o ISIN già presente");return;}
+  const h={symbol,qty:n("qty"),cost:n("cost"),target:n("target"),commissionFree:d.has("commissionFree")};const i=state.holdings.findIndex(x=>x.symbol===original);if(i>=0)state.holdings[i]=h;else state.holdings.push(h);persist();closeDialog();render();toast("ETF salvato");}
+ if(f.id==="backtest-form"){
+  const symbol=String(d.get("symbol"));if(!funds[symbol])return;backSymbol=symbol;backYears=n("years");const holdings=state.holdings.find(h=>h.symbol===symbol);
+  const commission=holdings?.commissionFree?{rate:0}:{rate:state.settings.rate/100,min:state.settings.minFee,max:state.settings.maxFee};
+  f.querySelector("button").disabled=true;f.querySelector("button").textContent="Calcolo…";setTimeout(()=>{backResult=E.backtest(funds[symbol].bars,{monthly:state.settings.monthly,years:backYears,threshold:state.settings.threshold,commission});backBenchmark=symbol;render();if(!backResult.length)toast("Storico o budget insufficiente");},30);
+ }
+});
+$("#file-picker").addEventListener("change",async ev=>{
+ const file=ev.target.files[0];if(!file)return;if(file.size>5e6){toast("File troppo grande");return;}
+ try{
+ const raw=await file.text();
+ if(pickerMode==="backup"){const d=JSON.parse(raw);if(d.project!=="etf-scanner"||d.demo!==demoMode||!d.state)throw Error("Backup non compatibile con questa modalità");if(!window.confirm("Sostituire il portafoglio e la configurazione locali con il backup?"))return;state=safeState(d.state);persist();rebuild();render();toast("Backup ripristinato");}
+ if(pickerMode==="csv"){const lines=raw.trim().split(/\r?\n/);const delimiter=lines[0].includes(";")?";":",",header=lines.shift().toLowerCase().split(delimiter).map(s=>s.trim().replace(/^"|"$/g,""));
+ const idx=(...names)=>header.findIndex(h=>names.includes(h));const di=idx("date","data"),oi=idx("open","apertura"),ci=idx("close","chiusura"),ai=idx("adj close","adj_close","adjusted_close","chiusura_rettificata"),vi=idx("volume");
+ if([di,oi,ci,ai,vi].some(x=>x<0))throw Error("CSV richiesto: Date, Open, Close, Adj Close, Volume");const bars=lines.filter(x=>x.trim()).map(line=>{const x=line.split(delimiter).map(v=>v.trim().replace(/^"|"$/g,""));const value=i=>delimiter===";"?Number(x[i].replace(",",".")):Number(x[i]);return [x[di],value(oi),value(ci),value(ai),value(vi)];}).sort((a,b)=>a[0].localeCompare(b[0]));
+ if(!E.validBars(bars)||bars.length<220)throw Error("Minimo 220 barre univoche, date ISO e numeri positivi");
+ const symbol=String(window.prompt("Ticker del CSV (es. SWDA.MI)",file.name.replace(/\.csv$/i,"").toUpperCase())||"").trim().toUpperCase();if(!/^[A-Z0-9][A-Z0-9.=-]{0,29}$/.test(symbol))throw Error("Ticker non valido");
+ if(market.funds.some(f=>f.symbol===symbol))throw Error("Il ticker esiste già nel feed; usa un identificativo CSV distinto");
+ state.imports=state.imports.filter(f=>f.symbol!==symbol);state.imports.push({symbol,name:symbol,category:"Importato",currency:"EUR",status:"import",source:"CSV importato",bars});persist();backResult=[];backSymbol=symbol;rebuild();changeTab("backtest");toast("CSV importato per il backtest, non come segnale reale");}
+ }catch(e){toast(e.message||"File non valido");}
+});
+$("#reload").addEventListener("click",refresh);
+window.addEventListener("beforeinstallprompt",ev=>{ev.preventDefault();installEvent=ev;$("#install").hidden=false;});
+$("#install").addEventListener("click",async()=>{if(installEvent){await installEvent.prompt();installEvent=null;$("#install").hidden=true;}});
+if("serviceWorker"in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
+refresh();
