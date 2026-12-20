@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from scanner import check_coverage,clean_price_bars
+from scanner import check_coverage,clean_price_bars,usable_history
 
 class FakeCalendar:
     def __init__(self,dates): self.dates=dates
@@ -47,6 +47,14 @@ class TestCoverage(unittest.TestCase):
     def test_many_missing_rejected(self):
         with self.assertRaisesRegex(ValueError,"Copertura insufficiente"):
             check_coverage(self.df.drop(self.df.index[500:600:10]),self.cal,self.latest)
+    def test_old_quality_only_truncates_historical_backtest(self):
+        damaged=self.df.drop(self.df.index[list(range(10,400,4))])
+        data,q=usable_history(damaged,self.cal,self.latest)
+        self.assertTrue(q['truncated_for_old_quality']);self.assertGreaterEqual(len(data),220)
+        self.assertEqual(data.index[-1],self.df.index[-1])
+        self.assertGreater(data.index[0],self.df.index[0])
+    def test_recent_missing_still_rejected_even_when_truncating(self):
+        with self.assertRaises(ValueError):usable_history(self.df.drop(self.df.index[-3]),self.cal,self.latest)
     def test_partial_session_not_used(self):
         data,quality=check_coverage(self.df,self.cal,self.days[-2])
         self.assertEqual(data.index[-1].date(),self.days[-2].date())

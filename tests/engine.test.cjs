@@ -44,3 +44,7 @@ test("BOOST non ammette dati non confermati nell'ultimo tentativo o senza catalo
  const {bySymbol,snapshot}=boostFixture();snapshot.attempts.find(a=>a.symbol==="SPACE").status="error";
  assert(!E.boostScreen(bySymbol,snapshot).ready);delete snapshot.requested_symbols;assert(!E.boostScreen(bySymbol,snapshot).ready);
 });
+test('catalogo 50 ETF: 47 azionari BOOST, 3 esclusi',()=>{
+ const d=require('../docs/catalog.json');assert.equal(d.universe.length,50);assert.equal(d.universe.filter(f=>f.symbol!==d.benchmark&&E.boostEligible(f.category)).length,47);
+ assert(!E.boostEligible('Obbligazionario'));assert(!E.boostEligible('Da classificare'));
+});

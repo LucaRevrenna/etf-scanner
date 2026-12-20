@@ -45,7 +45,7 @@ function metrics(b,i=b.length-1,benchmark=[]){
 // unclassified imported or additional instruments are not automatically promoted.
 const BOOST_MIN_COUNT=3, BOOST_MIN_COVERAGE=.8, BOOST_THRESHOLD=65;
 const BOOST_CATEGORIES=new Set(["USA","Emergenti","Tecnologia / Nasdaq","Energia / uranio","Spazio","Finanziari","Tematico","Azionario regionale","Azionario settoriale","Azionario tematico"]);
-function boostEligible(category){return BOOST_CATEGORIES.has(category);}
+function boostEligible(category){return BOOST_CATEGORIES.has(category)||(typeof category==="string"&&/^Azionario (?:tematico|settoriale|regionale): [^:]+$/.test(category));}
 function boostScreen(bySymbol,snapshot,{demo=false}={}){
   const benchmark=snapshot.benchmark, bench=bySymbol[benchmark];
   const catalog=demo?Object.fromEntries(snapshot.funds.map(f=>[f.symbol,f.category])):snapshot.requested_symbols;

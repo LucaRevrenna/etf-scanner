@@ -24,6 +24,9 @@ Nessuna modifica o chiamata mutativa effettuata su PRE-PUMP SCANNER.
 ## Modifica 0.2.0
 Filtro BOOST, soglia di copertura, composizione del punteggio e blocco della rotazione sono implementazioni specifiche del nuovo progetto, indipendenti dal PRE-PUMP e dal PAC. Nessuna promozione automatica di strategie; esclusione dei dati stale.
 
+## Modifica 0.3.0
+Catalogo ETFplus verificato per ticker/ISIN, acquisizione incrementale e diagnostica; archivio cifrato AES-GCM separato da snapshot pubblici, dati personali e PRE-PUMP. Nessun nuovo provider in abbonamento.
+
 ## Roadmap
 1. Repository indipendente, test CI, pubblicazione PWA, collaudo dati Yahoo.
 2. Catalogo ETF UCITS/ETC verificato per ISIN e Fineco; listing preferito EUR,

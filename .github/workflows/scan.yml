@@ -8,7 +8,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: [scanner.py]
+    paths: [scanner.py, scan_runner.py, config/universe.json]
   schedule:
     - cron: "15 20 * * 1-5"
 permissions:
@@ -36,7 +36,8 @@ jobs:
       - name: Fetch closed sessions
         env:
           ADDITIONAL: ${{ inputs.tickers }}
-        run: python scanner.py --tickers "$ADDITIONAL"
+          ETF_DATA_PASSPHRASE: ${{ secrets.ETF_DATA_PASSPHRASE }}
+        run: python scan_runner.py --tickers "$ADDITIONAL"
       - name: Compute data quality
         id: quality
         run: |
@@ -49,11 +50,12 @@ jobs:
               print(f"valid={valid}\ntotal={len(attempts)}",file=out)
           print(f"Verified instruments: {valid}/{len(attempts)}")
           PYCODE
-      - name: Commit only market snapshots
+      - name: Commit only diagnostics and encrypted market snapshot
         run: |
           git config user.name "etf-scanner[bot]"
           git config user.email "etf-scanner@users.noreply.github.com"
-          git add docs/market.json archive/
+          git add docs/market.json
+          if [ -f docs/market.sealed.json ]; then git add docs/market.sealed.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "ETF data update"
             git pull --rebase

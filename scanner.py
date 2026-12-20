@@ -4,7 +4,7 @@ from pathlib import Path
 from shared import atomic, request, ProviderError
 
 ROOT = Path(__file__).resolve().parent
-MARKET = ROOT / "docs" / "market.json"
+MARKET = ROOT / "private-data" / "market.json"
 SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9.=-]{0,29}$")
 ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 CALENDARS = {"MIL":"XMIL","GER":"XETR","PAR":"XPAR","AMS":"XAMS","LSE":"XLON","EBS":"XSWX","SWX":"XSWX","MCE":"XMAD"}
@@ -28,7 +28,7 @@ def read_market(path=MARKET):
     if data.get("schema")!=1 or data.get("project")!="etf-scanner" or not isinstance(data.get("funds"),list): raise ValueError("Archivio non ETF SCANNER")
     return data
 
-def save_snapshot(data,path=MARKET,archive_dir=ROOT/"archive"):
+def save_snapshot(data,path=MARKET,archive_dir=ROOT/"private-data"/"archive"):
     raw=json.dumps(data,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(",",":")).encode()
     if path.exists():
         prev=path.read_bytes()
@@ -122,7 +122,56 @@ def check_coverage(df,cal,expected):
     print("Copertura",summary,"date extra",len(extra),flush=True)
     return df,quality
 
-def collect(symbol,category,now):
+def usable_history(df,cal,expected):
+    """Use longest validated trailing interval if old defects alone prevent coverage.
+    Recent-session requirements are unchanged; backtest start is reported honestly."""
+    try:return check_coverage(df,cal,expected)
+    except ValueError as original:
+        initial_start=str(df.index[0].date()) if not df.empty else None
+        if len(df)<220:raise
+        sessions=cal.sessions_in_range(str(df.index[0].date()),str(expected.date()))
+        for window in (1260,756,504,252):
+            if len(sessions)<=window:continue
+            start=sessions[-window].date();tail=df[[d.date()>=start for d in df.index]]
+            if len(tail)<220:continue
+            try:
+                accepted,q=check_coverage(tail,cal,expected)
+                q.update(original_start=initial_start,usable_start=str(accepted.index[0].date()),truncated_for_old_quality=True)
+                return accepted,q
+            except ValueError:continue
+        raise original
+
+def bar_fields_missing(frame):
+    """Diagnostics only: missing field names, never quote values."""
+    fields=("Open","Close","Adj Close","High","Low","Volume")
+    if frame.empty: return list(fields)
+    row=frame.iloc[-1]
+    result=[]
+    for key in fields:
+        try:
+            if not math.isfinite(float(row[key])): result.append(key)
+        except (ValueError,TypeError,KeyError): result.append(key)
+    return result
+
+def merge_validated_history(prior, newer):
+    """Combine old verified bars and new validated bars only after 5 overlapping
+    closes (raw and adjusted) agree. Corporate actions/revisions force full reload.
+    Stored old bars were validated on ingest; no High/Low is synthesized."""
+    import pandas as pd
+    if not prior or newer.empty: return None
+    old=pd.DataFrame(prior,columns=["Date","Open","Close","Adj Close","Volume"]).set_index("Date")
+    old.index=pd.to_datetime(old.index).normalize()
+    cols=["Open","Close","Adj Close","Volume"]
+    fresh=newer[cols].copy();fresh.index=pd.to_datetime([d.date() for d in fresh.index])
+    if old.index.has_duplicates or fresh.index.has_duplicates or not old.index.is_monotonic_increasing or not fresh.index.is_monotonic_increasing:return None
+    overlap=old.index.intersection(fresh.index)
+    if len(overlap)<5:return None
+    for col in ("Close","Adj Close"):
+        if any(not math.isclose(float(old.loc[d,col]),float(fresh.loc[d,col]),rel_tol=.0001,abs_tol=1e-6) for d in overlap):return None
+    # Replace overlap with the latest validated source, preserving older dates only.
+    return pd.concat([old[old.index<fresh.index[0]],fresh]).sort_index()
+
+def collect(symbol,category,now,prior=None,expected_isin=None):
     import pandas as pd
     import exchange_calendars as xc
     import yfinance as yf
@@ -134,56 +183,61 @@ def collect(symbol,category,now):
     if currency!="EUR": raise ValueError("Quotazione non EUR, conversione non implementata")
     exchange=info.get("exchange")
     if exchange not in CALENDARS: raise ValueError("Borsa non supportata")
-    cal=xc.get_calendar(CALENDARS[exchange])
-    expected=cal.date_to_session(now.tz_convert(cal.tz).date(),direction="previous")
-    if cal.session_close(expected)>now: expected=cal.previous_session(expected)
-    # Raw transaction prices and dividend/split adjusted analytical series.
-    df=request("history",lambda:ticker.history(period="10y",interval="1d",auto_adjust=False,actions=True,timeout=18))
-    # Record the exact missing field and try an independent short-window response.
-    fields=["Open","High","Low","Close","Adj Close","Volume","Dividends","Stock Splits"]
-    def last_row(frame):
-        return [(str(stamp.date()), {k:(float(r[k]) if k in r and math.isfinite(float(r[k])) else None) for k in fields}) for stamp,r in frame.tail(2).iterrows()]
-    print(symbol,"latest long history",last_row(df),flush=True)
-    test,_=clean_price_bars(df.tail(1))
-    if test.empty:
-        try:
-            short=request("history",lambda:ticker.history(period="1mo",interval="1d",auto_adjust=False,actions=True,timeout=18))
-            print(symbol,"latest short history",last_row(short),flush=True)
-            test_short,_=clean_price_bars(short.tail(1))
-            if not test_short.empty and short.index[-1].date()==df.index[-1].date():
-                # Accept the short-window row only when preceding adjusted/raw values agree.
-                prior_short=short.iloc[-2]; prior_long=df.iloc[-2]
-                if all(math.isclose(float(prior_short[k]),float(prior_long[k]),rel_tol=.001) for k in ("Close","Adj Close")):
-                    df.loc[df.index[-1],short.columns.intersection(df.columns)]=short.iloc[-1][short.columns.intersection(df.columns)].values
-        except Exception as exc:
-            print(symbol,"short-window diagnostic",type(exc).__name__,flush=True)
-    df,rejected=clean_price_bars(df)
-    if df.empty: raise ValueError("Nessuna barra di prezzo valida")
-    # Keep available past history for research without treating it as today's feed.
-    df=df[[stamp.date()<=expected.date() for stamp in df.index]].copy()
-    if df.empty: raise ValueError("Nessuna seduta valida conclusa")
-    last_valid=cal.date_to_session(df.index[-1].date(),direction="none")
-    stale=last_valid.date()!=expected.date()
-    df,quality=check_coverage(df,cal,last_valid if stale else expected)
-    quality["latest_expected_session"]=str(expected.date())
-    quality["latest_available_session"]=str(last_valid.date())
-    quality["rejected_price_bars"]=len(rejected)
-    quality["recent_rejected_dates"]=[d for d,reason in rejected[-10:]]
-    rows=[]
-    for stamp,r in df.iterrows():
-        o,c,a,v=[float(r[k]) for k in ("Open","Close","Adj Close","Volume")]
-        rows.append([stamp.date().isoformat(),round(o,6),round(c,6),round(a,6),round(v)])
+    if symbol.endswith('.MI') and exchange!='MIL':raise ValueError('Mercato Yahoo diverso dal listing Milano')
     isin=info.get("isin") or ""
     if not valid_isin(isin):
         try: isin=request("isin",ticker.get_isin)
         except Exception: isin=""
-    isin=isin if valid_isin(isin) else None
-    ter=info.get("annualReportExpenseRatio")
-    aum=info.get("totalAssets")
+    provider_isin=isin if valid_isin(isin) else None
+    if expected_isin and provider_isin and expected_isin!=provider_isin: raise ValueError('ISIN provider diverso dal catalogo ufficiale')
+    isin=provider_isin or expected_isin
+    cal=xc.get_calendar(CALENDARS[exchange])
+    expected=cal.date_to_session(now.tz_convert(cal.tz).date(),direction="previous")
+    if cal.session_close(expected)>now: expected=cal.previous_session(expected)
+    def history(period=None, bounded=False):
+        opts=dict(interval='1d',auto_adjust=False,actions=True,timeout=18)
+        if bounded:
+            opts.update(start=str((expected-pd.Timedelta(days=60)).date()),end=str((expected+pd.Timedelta(days=1)).date()))
+        else: opts['period']=period
+        return request('history',lambda:ticker.history(**opts))
+    def clean(frame,label):
+        diagnostics.append({'method':label,'rows':len(frame),'missing_latest_fields':bar_fields_missing(frame)})
+        print('ETF_FEED',json.dumps({'symbol':symbol,**diagnostics[-1]}),flush=True)
+        validated,rejected=clean_price_bars(frame)
+        return validated[[d.date()<=expected.date() for d in validated.index]].copy(),rejected
+    def has_latest(frame):return not frame.empty and frame.index[-1].date()==expected.date()
+    diagnostics=[];rejected=[];df=None;mode='full'
+    # Small incremental request first; never mix different listings, currencies or revised adjusted series.
+    if prior and prior.get('source')=='Yahoo Finance' and prior.get('isin')==isin and prior.get('exchange')==exchange and prior.get('currency')==currency:
+        try:
+            tail,rej=clean(history(bounded=True),'incrementale-date');rejected.extend(rej)
+            if has_latest(tail):
+                combined=merge_validated_history(prior.get('bars'),tail)
+                if combined is not None:
+                    df,_=check_coverage(combined,cal,expected);mode='incremental'
+        except (ValueError,ProviderError,KeyError,IndexError,TypeError):df=None
+    if df is None:
+        df,rej=clean(history('10y'),'storico-10y');rejected.extend(rej)
+        if not has_latest(df):
+            # Different date-bounded request; not an independent provider. Never infer a missing close.
+            try:
+                short,rej=clean(history(bounded=True),'recupero-date');rejected.extend(rej)
+                if has_latest(short) and not df.empty:
+                    cols=['Open','Close','Adj Close','Volume']
+                    baseline=[[str(d.date()),*[float(row[c]) for c in cols]] for d,row in df.iterrows()]
+                    merged=merge_validated_history(baseline,short)
+                    if merged is not None:df=merged;mode='full+bounded'
+            except (ValueError,ProviderError,KeyError,IndexError,TypeError):pass
+    if df.empty: raise ValueError('Nessuna seduta valida conclusa')
+    last_valid=cal.date_to_session(df.index[-1].date(),direction='none')
+    stale=last_valid.date()!=expected.date()
+    df,quality=usable_history(df,cal,last_valid if stale else expected)
+    quality.update(latest_expected_session=str(expected.date()),latest_available_session=str(last_valid.date()),rejected_price_bars=len(rejected),recent_rejected_dates=[d for d,reason in rejected[-10:]],acquisition_mode=mode,requests=diagnostics)
+    rows=[[stamp.date().isoformat(),*[round(float(r[k]),6) for k in ('Open','Close','Adj Close','Volume')]] for stamp,r in df.iterrows()]
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
-    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(aum),"ter":safe_num(ter),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"stale" if stale else "ok","retail_ucits":"non verificato","quality":quality,"bars":rows}
+    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":'provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato',"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"stale" if stale else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
 
-def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"archive"):
+def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"private-data"/"archive",limit=None):
     import pandas as pd
     now=now if now is not None else pd.Timestamp.now(tz="UTC")
     old=read_market(path)
@@ -195,9 +249,15 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
     for symbol,category in old.get("requested_symbols",{}).items():
         universe.setdefault(safe_symbol(symbol),str(category))
     for s in additional: universe.setdefault(safe_symbol(s),"Da classificare")
-    for symbol,category in universe.items():
+    catalog={safe_symbol(x['symbol']):x for x in config['universe']}
+    for idx,(symbol,category) in enumerate(universe.items()):
+        if limit is not None and idx>=limit:
+            if symbol in funds:funds[symbol]={**funds[symbol],"status":"stale"}
+            attempts.append({"symbol":symbol,"status":"pending","reason":"In attesa di scansione completa"});continue
         try:
-            item=collector(symbol,category,now)
+            expected_isin=catalog.get(symbol,{}).get('isin')
+            item=collector(symbol,category,now,prior=funds.get(symbol),expected_isin=expected_isin) if collector is collect else collector(symbol,category,now)
+            if expected_isin and item.get('isin')!=expected_isin:raise ValueError('ISIN non coerente con il catalogo')
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
             status=item.get("status")
             if status not in ("ok","stale"): raise ValueError("Stato dati non valido")
@@ -228,10 +288,11 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--config",default=str(ROOT/"config"/"universe.json"))
     parser.add_argument("--tickers",default="")
+    parser.add_argument("--limit",type=int,default=None)
     args=parser.parse_args()
     cfg=json.loads(Path(args.config).read_text())
     tickers=[safe_symbol(s) for s in args.tickers.split(",") if s.strip()]
     if len(tickers)>40: parser.error("Massimo 40 ticker aggiuntivi")
-    scan(cfg,tickers)
+    scan(cfg,tickers,limit=args.limit)
 
 if __name__=="__main__": main()

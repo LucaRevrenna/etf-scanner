@@ -1,4 +1,4 @@
-# ETF SCANNER 0.2.0 – BOOST Scanner e PAC Optimizer
+# ETF SCANNER 0.3.0 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -31,9 +31,7 @@ topic ntfy, posizioni o storico dell'altro progetto.
   con copertura valida, medie equiponderate e numerosità per categoria;
   non misura flussi di capitale o l'intero mercato. Il PAC rimane indipendente
   e può monitorare anche obbligazionari, monetari e core, con dati validi.
-- Il catalogo pilota rimane circoscritto fino alla verifica di un feed affidabile;
-  espansione progressiva a ETF UCITS azionari con categoria, ISIN, quotazione
-  EUR e negoziabilità verificati. Non dichiarare una copertura di mercato completa.
+- Catalogo iniziale: **50 ETF**, 50 ISIN distinti, 40 categorie, identificati da schede/listini ETFplus verificati il 20/12/2026. Non sono ancora confermati tutti i simboli Yahoo, la disponibilità Fineco, la qualità dello storico o il KID aggiornato; nessun ETF è promosso come opportunità solo per l’inclusione.
 - Sette PAC virtuali confrontabili per un ETF; backtest 1/3/5/10 anni fino
   alla storia effettivamente disponibile, versamenti identici, segnale alla
   chiusura precedente, esecuzione all'apertura successiva; benchmark PAC
@@ -44,6 +42,14 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Workflow di acquisizione giornaliera opzionale e GitHub Pages opzionale.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
+
+## Novità 0.3.0 – privacy e affidabilità
+- **Catalogo pubblico:** `config/universe.json` e copia `docs/catalog.json` con fonte, ticker, ISIN e categoria; nessuna posizione o importo personale. 47 ETF candidabili al filtro BOOST, i 2 difensivi e SWDA restano fuori. Verificare anche la negoziabilità Fineco. Ticker senza `.MI` e ISIN riconosciuti nel PAC anche prima dei prezzi.
+- **Workflow in collaudo senza secret:** esegue un probe dei nove strumenti iniziali e pubblica soltanto stati e conteggi; 41 in attesa. Nessuna barra, quotazione o prezzo nei nuovi snapshot pubblici. La qualità 0/50 fallisce esplicitamente; non si genera una classifica. Il feed indipendente automatico non è ancora disponibile. Le schede Borsa Italiana mostrano le chiusure del 18/12/2026: il problema Yahoo non equivale a una mancanza di contrattazioni. L'importazione privata `--reference` di un CSV ufficiale (`ISIN,Date,Close,Symbol`) confronta prezzi effettivi della stessa quotazione/date, ma non ricostruisce Adj Close né attiva segnali.
+- Cache incrementale con richieste per intervallo di date; sovrapposizione di almeno 5 barre con concordanza di Close e Adj Close, altrimenti download completo. Un tratto storico più breve può essere utilizzato se supera gli stessi controlli di copertura recenti. Nessuna interpolazione. Nuovi ETF con meno di 220 sedute restano in attesa. Il provider Yahoo resta non garantito e senza feed alternativo automatico certificato.
+- **Archivio cifrato personale:** previo controllo delle condizioni del provider, creare un repository Actions secret `ETF_DATA_PASSPHRASE` (password casuale, unica, almeno 20 caratteri, massimo 256). Non inviare la passphrase in chat o commit. Con il secret la scansione completa scrive solo ciphertext AES-256-GCM (salt e nonce casuali, PBKDF2-SHA256 600.000 iterazioni, gzip), non le serie in chiaro; file temporanei eliminati alla fine del runner. L’archivio cifrato è pubblico in forma non leggibile senza la chiave. Sbloccare con la stessa passphrase nella web app HTTPS, conservata solo in memoria per la sessione; off-line o snapshot non allineati non generano segnali. Perdere la passphrase rende lo storico non recuperabile. Una rotazione richiede procedura di ricifratura, non cambiare arbitrariamente il secret. Il codice non garantisce da solo la conformità alle licenze, verificare i termini prima di attivare raccolta completa. Nessun servizio a pagamento attivato.
+- Per i dati pubblicati in passato non viene riscritta la storia Git: vecchi commit/archivi pubblici restano consultabili. Il nuovo flusso non li ripubblica in chiaro su Pages. Per un eventuale ritiro concordare una procedura separata con il proprietario del repository. Nessuna modifica al PRE-PUMP.
+- Riferimenti: [catalogo ETFplus](https://live.euronext.com/it/markets/milan/etfs/list), [termini/accordi Euronext](https://www.euronext.com/en/data/pricing-specs-agreements/data-agreements-types), [avvertenze yfinance](https://github.com/ranaroussi/yfinance).
 
 ## Installazione e avvio locale (PC)
 Python 3.12 e Node.js 22 consigliati. Il frontend non richiede un build step.
@@ -56,11 +62,10 @@ Aprire http://localhost:8765 . Fare click su "Prova la demo". Per dati reali:
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python scanner.py --tickers SWDA.MI,VUAA.MI
+python scanner.py --limit 9 # salva in private-data/ (ignorata da Git)
 ```
 Le richieste di mercato richiedono rete Yahoo, pacchetti e calendari.
-Gli ETF aggiuntivi sono mantenuti nell'universo degli snapshot del progetto;
-il file config/universe.json è la lista iniziale pilota (ticker da verificare).
+Gli ETF aggiuntivi sono mantenuti nell’universo degli snapshot privati, ma non diventano classificati BOOST automaticamente. Il catalogo separato contiene i 50 strumenti verificati per identità di quotazione.
 Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità, con diagnostica salvata. I controlli successivi hanno confermato che Yahoo restituisce Close e Adj Close nulli nella barra del 18/12/2026 per tutti i 9 ETF, sia a 10 anni sia a 1 mese. Lo storico valido precedente può essere conservato con stato stale per ricerca e replay, non per suggerimenti di acquisto attuali. Nessun prezzo di chiusura stimato o interpolato.
 
 ## Attivazione GitHub – da svolgere solo sul nuovo repository
@@ -79,7 +84,7 @@ Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità
 6. Eseguire "ETF daily scan" manualmente; eventualmente fornire soli ticker
    Yahoo EUR, non quantità o importi. Verificare logs, schema, identità, data
    seduta, errori, snapshot e rendering. Attivare `ENABLE_ETF_SCANS=1` solo dopo
-   questi controlli: cron lun–ven alle 20:15 UTC (21:15/22:15 italiane).
+   questi controlli, configurazione secret e verifica delle condizioni del provider: cron lun–ven alle 20:15 UTC (21:15/22:15 italiane).
    Le schedulazioni possono essere ritardate o disattivate dal servizio. Un aggiornamento del collector (scanner.py) su main avvia un collaudo del feed anche se il cron non è abilitato. Una scansione con 0 ETF validi salva e pubblica la diagnostica e fallisce il job finale di qualità.
 7. Aprire dall'indirizzo Pages verificato e provare installazione su Android.
    Non impostare alcun segreto del PRE-PUMP SCANNER nel nuovo repository.
@@ -109,8 +114,7 @@ Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità
   si aggiorna manualmente dopo gli acquisti. Non c'è ledger automatico dei
   versamenti. Modalità dinamica ripartisce priorità dentro il budget,
   senza consentire scoperti. Scadenza non forza l'acquisto su trend debole.
-- Storico locale salvato su richiesta; snapshot di mercato archiviati con
-  SHA-256 e gzip. Riproduzione multi-ETF, benchmark World/S&P 500 separati,
+- Storico locale salvato su richiesta; snapshot di mercato salvati in forma cifrata nel nuovo workflow; le copie locali private possono essere archiviate con SHA-256 e gzip. Riproduzione multi-ETF, benchmark World/S&P 500 separati,
   backtest walk-forward, recupero scansioni perse e push ntfy sono nella roadmap.
 - Nel CSV usare `Date,Open,Close,Adj Close,Volume`, data YYYY-MM-DD, serie EUR,
   valori numerici, almeno 220 barre e nessuna data duplicata. L'origine è
@@ -123,7 +127,7 @@ Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità
 ## Test
 ```bash
 python -m unittest discover -s tests
-node --test tests/engine.test.cjs tests/render.test.cjs
+node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs
 # con server locale e Playwright+Chromium installati
 node tests/browser.cjs
 ```
