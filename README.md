@@ -1,4 +1,4 @@
-# ETF SCANNER 0.4.1 – Catalogo, raccolta privata, BOOST e PAC Optimizer
+# ETF SCANNER 0.4.2 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -43,7 +43,13 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
 
-## Novità 0.4.1 — recupero Yahoo e collaudo più ampio
+## Novità 0.4.2 — avanzamento automatico a blocchi
+
+- La GitHub Action ETF programmata nei giorni feriali alle 20:15 UTC (21:15 a dicembre in Italia; `ENABLE_ETF_SCANS=1`) continua automaticamente, indipendente dal PC. Ogni esecuzione tenta il catalogo Milano e fino a 60 nuovi candidati Xetra, entro il budget già previsto di 900 secondi più richiesta in corso. Se l'ultimo blocco di almeno 20 tentativi ha almeno il 90% di errori, in modalità diagnostica il blocco successivo è al massimo 20. Non vengono aggirati limiti o circuit breaker del provider.
+- Senza secret, `docs/market.json` salva solo una posizione opaca nel catalogo ordinato deterministicamente e conteggi aggregati per ciclo, esito e motivo di fallimento; niente lista Xetra o prezzi pubblicati. Non si riparte ogni giorno dai cinque ticker precedenti. Il cursore avanza soltanto per il prefisso realmente tentato; richieste rinviate per limite temporale/provider restano da riprovare. Raggiunta la fine si riparte in un nuovo ciclo; le aggiunte prima del cursore entrano nel ciclo successivo. Conteggio non cumulativo fra cicli e non garanzia di univocità totale se il catalogo cambia. Il catalogo non disponibile blocca nuovi tentativi Xetra, senza azzerare il cursore.
+- Con secret, rotazione basata sull'ultimo tentativo dei singoli candidati e conservazione delle serie cifrate; il cruscotto distingue candidati realmente tentati, storici disponibili e recuperati. Il checkpoint diagnostico NON equivale a prezzi salvati. Il completamento dipende dalla copertura Yahoo, dai limiti e dalla verifica UCITS: con 60 candidati per seduta e 3.006 candidati servono idealmente almeno 51 run; gli errori possono allungare i tempi. Nessun segnale con dati ricostruiti o non classificati.
+
+## Novità 0.4.1 — recupero Yahoo e collaudo più ampio (storico)
 
 - Download originale preferito, senza cambiare filtri OHLCV, calendario, ISIN, valuta e copertura. Solo se l'originale non supera i controlli si tenta `yfinance[repair]==1.9.0`, storico a due anni con date esplicite sino all'ultima seduta conclusa; valuta della serie EUR confermata nuovamente. Circuit breaker 429 invariato. Si registrano separatamente modifiche di campi, righe segnalate Repaired? e correzioni Adj Close non necessariamente marcate da yfinance. Nessun prezzo inventato dal nostro codice.
 - Stato `repaired`: ultima seduta recuperata, serie internamente coerente, **solo ricerca**. Non conta per BOOST, acquisti PAC, avvisi o score live. Le serie ricostruite non possono essere promosse implicitamente tramite merge incrementale. Lo storico riparato di due anni può essere più corto dello storico originale; nessun mescolamento arbitrario fra origini. Il dataset corrente cifrato viene aggiornato senza cancellare revisioni Git precedenti. Una chiusura confrontata non certifica l'intera serie rettificata.

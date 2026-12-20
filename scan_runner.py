@@ -2,7 +2,8 @@
 Raw OHLCV stays in a disposable local workspace. Encrypted history may be hosted.
 No external provider account created; Yahoo probe only, no automatic official scraping.
 """
-import argparse, csv, json, os, tempfile, math
+import argparse, csv, json, os, tempfile, math, hashlib, re
+from collections import Counter
 from pathlib import Path
 from scanner import scan, safe_symbol, valid_isin, ROOT, save_snapshot
 from shared import atomic
@@ -54,8 +55,8 @@ def public_diagnostics(result,private_available=False,sealed_updated_at=None,mod
         attempts.append(item)
     return {'schema':1,'project':'etf-scanner','data_mode':'diagnostic','collection_mode':mode,'private_available':bool(private_available),'sealed_updated_at':sealed_updated_at,'updated_at':result['updated_at'],'benchmark':result['benchmark'],'requested_symbols':{s:c for s,c in result['requested_symbols'].items() if public_symbols is None or s in public_symbols},'funds':[],'attempts':attempts,'collection_totals':{k:sum(a['status']==k for a in result['attempts']) for k in ('ok','repaired','stale','error','pending')}}
 
-def batch_order(cfg,prior,extra,core_symbols,research_limit=25):
-    """Keep the 50 reviewed instruments in the daily run; rotate up to 25 new candidates.
+def batch_order(cfg,prior,extra,core_symbols,research_limit=60):
+    """Keep the 50 reviewed instruments in the daily run; rotate up to 60 new candidates.
     Never retry a recent failed listing ahead of an unattempted listing.
     """
     last=prior.get('last_attempt',{})
@@ -64,8 +65,70 @@ def batch_order(cfg,prior,extra,core_symbols,research_limit=25):
     return list(dict.fromkeys([cfg['benchmark'],*queue[:min(research_limit,5)],*core_symbols,*extra[:40],*queue[5:research_limit]]))
 
 
+# Stable order independent of the exchange's row order. Persist one opaque cursor
+# and aggregate counts only, never the Xetra reference rows or price observations.
+RESULT_STATES=('ok','repaired','stale','error','pending')
+
+def cursor_key(row):
+    return hashlib.sha256(('etf-scanner-cursor-v1:'+row['isin']).encode()).hexdigest()
+
+
+def rotating_probe(rows,previous,limit=60):
+    """Plan an explicit scan cycle; newly inserted IDs before the cursor wait for next cycle.
+    A source change never forces a reset to the first ticker. No wrap mid-batch."""
+    previous=previous if isinstance(previous,dict) and previous.get('mode')=='diagnostic_rotation' else {}
+    cursor=previous.get('cursor','')
+    if not isinstance(cursor,str) or (cursor and not re.fullmatch('[a-f0-9]{64}',cursor)):cursor=''
+    cycle=max(1,int(previous.get('cycle',1)))
+    ordered=sorted(rows,key=cursor_key)
+    tail=[r for r in ordered if cursor_key(r)>cursor]
+    if ordered and (previous.get('complete') or not tail):
+        cycle+=bool(previous);cursor='';tail=ordered;previous={}
+    counts={k:max(0,int(previous.get('cycle_counts',{}).get(k,0))) for k in RESULT_STATES if k!='pending'}
+    # Slow down after a large high-error batch; allow later success to restore throughput.
+    batch=previous.get('last_batch',{});attempted=sum(batch.get(k,0) for k in RESULT_STATES if k!='pending')
+    if attempted>=20 and batch.get('error',0)/attempted>=.9:limit=min(limit,20)
+    selected=tail[:max(0,min(60,limit))]
+    state={'mode':'diagnostic_rotation','cycle':cycle,'cursor':cursor,'cycle_counts':counts,'catalog_count':len(ordered),'remaining_at_start':len(tail),'complete':False,'batch_limit':limit}
+    return selected,state
+
+
+def finish_rotation(selected,state,attempts):
+    """Only a contiguous actually-attempted prefix advances the cursor.
+    Pending due to deadlines or provider cooldown is retried next time."""
+    by_symbol={a['symbol']:a for a in attempts};batch=Counter();advanced=0
+    for row in selected:
+        a=by_symbol.get(row['symbol'],{});status=a.get('status','pending');batch[status]+=1
+    for row in selected:
+        a=by_symbol.get(row['symbol'],{});status=a.get('status','pending')
+        if status not in ('ok','repaired','stale','error'):break
+        state['cycle_counts'][status]+=1;state['cursor']=cursor_key(row);advanced+=1
+    state.update(last_batch={k:batch[k] for k in RESULT_STATES},last_batch_advanced=advanced,
+                 attempted_in_cycle=sum(state['cycle_counts'].values()),
+                 remaining_after_batch=max(0,state.pop('remaining_at_start')-advanced))
+    state['complete']=state['remaining_after_batch']==0
+    return state
+
+
+def research_error_counts(attempts,symbols):
+    counts=Counter()
+    for a in attempts:
+        if a['symbol'] not in symbols or a['status']!='error':continue
+        reason=str(a.get('reason','')).lower()
+        if 'isin' in reason:kind='isin'
+        elif 'tipologia' in reason:kind='instrument_type'
+        elif 'valuta' in reason or 'eur' in reason:kind='currency'
+        elif 'mercato' in reason or 'borsa non supportata' in reason:kind='exchange'
+        elif '429' in reason or 'sospeso' in reason:kind='provider_limit'
+        elif 'copertura' in reason or 'storico' in reason or 'seduta' in reason:kind='history_quality'
+        elif 'yahoo' in reason or 'provider' in reason:kind='provider_error'
+        else:kind='other'
+        counts[kind]+=1
+    return dict(counts)
+
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--probe-limit',type=int,default=50);p.add_argument('--research-probe-limit',type=int,default=5);p.add_argument('--tickers',default='');p.add_argument('--reference',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--probe-limit',type=int,default=50);p.add_argument('--research-probe-limit',type=int,default=60);p.add_argument('--tickers',default='');p.add_argument('--reference',type=Path);args=p.parse_args()
     seed=validate_catalog(json.loads(CATALOG.read_text()));cfg=seed;core_symbols=[r['symbol'] for r in seed['universe']]
     key=os.environ.get('ETF_DATA_PASSPHRASE','')
     # No passphrase -> only a limited diagnostics probe; no raw snapshots published.
@@ -89,15 +152,21 @@ def main():
             summary=json.loads(STATUS.read_text()) if STATUS.exists() else {'schema':1,'curated':len(core_symbols)}
             summary.update(status='stale',error=type(exc).__name__);write_status(summary)
             cfg={**seed,'universe':[*seed['universe'],*[r for r in prior.get('catalog',[]) if r.get('research_only')]]}
+        rotation=old_public.get('rotation');probe=[];rotation_state=None
         if key:
             extra=list(dict.fromkeys([*tickers,*[s for s in prior.get('requested_symbols',{}) if s not in {r['symbol'] for r in cfg['universe']} and s not in {r['symbol'] for r in prior.get('catalog',[]) if r.get('research_only')}]]))
-            selected=batch_order(cfg,prior,extra,core_symbols,research_limit=25 if summary.get('status')=='ok' else 0)
+            selected=batch_order(cfg,prior,extra,core_symbols,research_limit=60 if summary.get('status')=='ok' else 0)
         else:
-            # Without a secret, test the reviewed catalogue and a bounded Xetra sample; no raw publication.
-            research=[r for r in cfg['universe'] if r.get('research_only') and r.get('ucits_name_hint')]
-            probe=sorted(research,key=lambda r:r['symbol'])[:max(0,min(5,args.research_probe_limit))] if summary.get('status')=='ok' else []
+            # Catalogue-wide rotating diagnostics even without the private archive. The
+            # published checkpoint holds only a cursor and aggregate counts, no listings.
+            research=[r for r in cfg['universe'] if r.get('research_only')]
+            if summary.get('status')=='ok':
+                probe,rotation_state=rotating_probe(research,rotation,max(0,min(60,args.research_probe_limit)))
             cfg={**seed,'universe':[*seed['universe'],*probe]}
-            selected=[*core_symbols[:max(1,min(50,args.probe_limit))],*[r['symbol'] for r in probe]]
+            # Start a few research candidates before the reviewed core so the time cap
+            # cannot starve the research queue completely.
+            syms=[r['symbol'] for r in probe]
+            selected=list(dict.fromkeys([seed['benchmark'],*syms[:5],*core_symbols[:max(1,min(50,args.probe_limit))],*syms[5:]]))
         result=scan(cfg,tickers,path=path,archive_dir=tmp/'archive',limit=None,selected_symbols=selected,max_seconds=900)
         result['catalog_summary']=summary
         if args.reference:
@@ -113,7 +182,15 @@ def main():
             atomic(SEALED,json.dumps(seal(result,key),separators=(',',':')).encode());private_available=True;sealed_updated_at=result['updated_at']
         public=public_diagnostics(result,private_available,sealed_updated_at,'private' if key else 'probe',set(core_symbols))
         private_research={r['symbol'] for r in cfg['universe'] if r.get('research_only')}
-        public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in ('ok','repaired','stale','error','pending')}
+        public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in RESULT_STATES}
+        public['research_error_counts']=research_error_counts(result['attempts'],private_research)
+        if key:
+            count=sum(s in result['last_attempt'] for s in private_research)
+            public['rotation']={'mode':'private_rotation','catalog_count':len(private_research),'attempted_distinct':count,'remaining':len(private_research)-count,'last_batch':public['research_totals'],'stored_histories':sum(f['symbol'] in private_research for f in result['funds'])}
+        elif rotation_state is not None:
+            public['rotation']=finish_rotation(probe,rotation_state,result['attempts'])
+        elif isinstance(rotation,dict) and rotation.get('mode')=='diagnostic_rotation':
+            public['rotation']={**rotation,'catalog_status':'stale'}
         atomic(PUBLIC,json.dumps(public,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode())
     print('ETF_PUBLIC_DIAGNOSTICS',json.dumps(public['collection_totals']),public['collection_mode'],flush=True)
 

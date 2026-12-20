@@ -51,3 +51,6 @@ Nuovi componenti autonomi: `catalog_discovery.py` importa il riferimento ufficia
 
 ### ETF 0.4.1
 Recupero Yahoo `repair=True` integrato solo quando la raccolta originale non supera i filtri. Provenienza `repaired` separata e mai promossa via merge incrementale, diagnostica e collaudo locale su fonti ufficiali. Dipendenze testate yfinance 1.9.0. Nessuna modifica o raccolta PRE-PUMP.
+
+### ETF 0.4.2
+Checkpoint diagnostico di rotazione stabile e aggregato dei fallimenti; i candidati rinviati restano da tentare, senza pubblicare serie o interi riferimenti Xetra. Solo workflow ETF, archivio personale indipendente.
