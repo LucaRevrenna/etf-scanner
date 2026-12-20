@@ -6,6 +6,9 @@ on:
         description: "Ticker Yahoo aggiuntivi in EUR, separati da virgola (lista pubblica, non posizioni)"
         required: false
         default: ""
+  push:
+    branches: [main]
+    paths: [scanner.py]
   schedule:
     - cron: "15 20 * * 1-5"
 permissions:
@@ -15,9 +18,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   scan:
-    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_ETF_SCANS == '1')
+    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || vars.ENABLE_ETF_SCANS == '1')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      valid: ${{ steps.quality.outputs.valid }}
+      total: ${{ steps.quality.outputs.total }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +37,18 @@ jobs:
         env:
           ADDITIONAL: ${{ inputs.tickers }}
         run: python scanner.py --tickers "$ADDITIONAL"
+      - name: Compute data quality
+        id: quality
+        run: |
+          python - <<'PYCODE'
+          import json, os
+          with open("docs/market.json") as f: data=json.load(f)
+          attempts=data["attempts"]
+          valid=sum(x["status"]=="ok" for x in attempts)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print(f"valid={valid}\ntotal={len(attempts)}",file=out)
+          print(f"Verified instruments: {valid}/{len(attempts)}")
+          PYCODE
       - name: Commit only market snapshots
         run: |
           git config user.name "etf-scanner[bot]"
@@ -59,3 +77,19 @@ jobs:
       - name: Publish ETF app
         id: deployment
         uses: actions/deploy-pages@v4
+  quality:
+    if: always() && needs.scan.result == 'success'
+    needs: [scan, deploy]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verify provider returned valid data
+        env:
+          VALID: ${{ needs.scan.outputs.valid }}
+          TOTAL: ${{ needs.scan.outputs.total }}
+        run: |
+          echo "Valid ETF: $VALID/$TOTAL"
+          if [ "$VALID" -eq 0 ]; then
+            echo "::error::Zero ETF con dati verificati. La diagnostica è salvata, nessun segnale attivo."
+            exit 1
+          fi

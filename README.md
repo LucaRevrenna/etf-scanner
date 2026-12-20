@@ -43,7 +43,7 @@ python scanner.py --tickers SWDA.MI,VUAA.MI
 Le richieste di mercato richiedono rete Yahoo, pacchetti e calendari.
 Gli ETF aggiuntivi sono mantenuti nell'universo degli snapshot del progetto;
 il file config/universe.json è la lista iniziale pilota (ticker da verificare).
-La prima scansione non è stata eseguita in diretta nel nostro ambiente di lavoro.
+Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità, con diagnostica salvata. La correzione di copertura distingue piccole lacune e grandi interruzioni; un nuovo collaudo reale è necessario.
 
 ## Attivazione GitHub – da svolgere solo sul nuovo repository
 1. Repository dedicato: **LucaRevrenna/etf-scanner**, branch main.
@@ -62,7 +62,7 @@ La prima scansione non è stata eseguita in diretta nel nostro ambiente di lavor
    Yahoo EUR, non quantità o importi. Verificare logs, schema, identità, data
    seduta, errori, snapshot e rendering. Attivare `ENABLE_ETF_SCANS=1` solo dopo
    questi controlli: cron lun–ven alle 20:15 UTC (21:15/22:15 italiane).
-   Le schedulazioni possono essere ritardate o disattivate dal servizio.
+   Le schedulazioni possono essere ritardate o disattivate dal servizio. Un aggiornamento del collector (scanner.py) su main avvia un collaudo del feed anche se il cron non è abilitato. Una scansione con 0 ETF validi salva e pubblica la diagnostica e fallisce il job finale di qualità.
 7. Aprire dall'indirizzo Pages verificato e provare installazione su Android.
    Non impostare alcun segreto del PRE-PUMP SCANNER nel nuovo repository.
    Non ci sono notifiche remote abilitate.
@@ -70,7 +70,7 @@ La prima scansione non è stata eseguita in diretta nel nostro ambiente di lavor
 ## Fonti e limiti
 - Yahoo Finance tramite yfinance è un feed non garantito. Validazione:
   tipologia ETF, EUR, mercato supportato, ultima seduta attesa conclusa tramite
-  calendario, serie continua e almeno 220 barre. Errori non diventano zero
+  calendario, almeno 220 barre e controllo della copertura in date locali: ultime 5 sedute complete, massimo 1 lacuna nelle ultime 20, massimo 5 nelle ultime 252, massimo 3 consecutive storiche e 3% di assenze complessive. Nessuna interpolazione. Errori non diventano zero
   score; il dato precedente viene conservato e marcato stale.
 - Non sono ancora verificati: idoneità UCITS/PRIIPs, effettiva negoziabilità
   Fineco, TER/AUM con documenti ufficiali, spread, flussi, valute non EUR,

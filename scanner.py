@@ -10,7 +10,7 @@ ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 CALENDARS = {"MIL":"XMIL","GER":"XETR","PAR":"XPAR","AMS":"XAMS","LSE":"XLON","EBS":"XSWX","SWX":"XSWX","MCE":"XMAD"}
 
 def valid_isin(s):
-    if not ISIN.fullmatch(s or ""): return False
+    if not isinstance(s,str) or not ISIN.fullmatch(s): return False
     digits = "".join(str(ord(x)-55) if x.isalpha() else x for x in s)
     return sum(int(x)*2-9 if i%2 and int(x)*2>9 else int(x)*2 if i%2 else int(x) for i,x in enumerate(reversed(digits)))%10==0
 
@@ -37,6 +37,49 @@ def save_snapshot(data,path=MARKET,archive_dir=ROOT/"archive"):
         if not dest.exists(): atomic(dest,gzip.compress(prev,mtime=0))
     atomic(path,raw)
 
+def check_coverage(df,cal,expected):
+    """Compare local session labels, not Timestamp timezone/dtype; never fill gaps."""
+    expected_day=expected.date()
+    days=[stamp.date() for stamp in df.index]
+    df=df[[day<=expected_day for day in days]].copy()
+    if df.empty: raise ValueError("Storico vuoto")
+    days=[stamp.date() for stamp in df.index]
+    if days[-1]!=expected_day: raise ValueError("Ultima seduta attesa mancante: "+str(expected_day))
+    if any(a>=b for a,b in zip(days,days[1:])): raise ValueError("Date duplicate o fuori ordine")
+    if len(days)<220: raise ValueError("Meno di 220 sedute storiche")
+    # Canonical exchange-local dates avoid timezone/dtype comparison mismatches.
+    sessions=[stamp.date() for stamp in cal.sessions_in_range(str(days[0]),str(days[-1]))]
+    session_set=set(sessions); observed=set(days)
+    if len(sessions)<220: raise ValueError("Calendario storico insufficiente")
+    extra=sorted(observed-session_set)
+    missing=[d for d in sessions if d not in observed]
+    recent=sessions[-252:]
+    missing_recent=[d for d in recent if d not in observed]
+    missing_20=[d for d in sessions[-20:] if d not in observed]
+    missing_5=[d for d in sessions[-5:] if d not in observed]
+    longest=run=0
+    for d in sessions:
+        run=run+1 if d not in observed else 0
+        longest=max(longest,run)
+    # Calendar/feed differences can create isolated gaps, e.g. historical holidays.
+    # Require high coverage, no missing observations in the last five expected sessions,
+    # and reject long gaps rather than fabricating daily prices.
+    summary=f"assenti {len(missing)}/{len(sessions)}; ultime 252: {len(missing_recent)}; ultime 20: {len(missing_20)}; sequenza max: {longest}"
+    if missing_5 or len(missing_20)>1 or len(missing_recent)>5 or len(missing)/len(sessions)>0.03 or longest>3:
+        raise ValueError("Copertura insufficiente: "+summary+"; ultimi assenti "+",".join(map(str,missing[-4:])))
+    # Out-of-calendar OHLCV rows are not silently treated as valid trading sessions.
+    # Permit calendar differences only when isolated and outside the last five labels.
+    if extra and (len(extra)/len(sessions)>0.02 or any(d>=sessions[-5] for d in extra)):
+        raise ValueError("Date fuori calendario: "+",".join(map(str,extra[-4:])))
+    quality={"expected_sessions":len(sessions),"observed_sessions":len(observed&session_set),
+             "missing_sessions":len(missing),"missing_recent_252":len(missing_recent),
+             "missing_recent_20":len(missing_20),"longest_gap":longest,
+             "coverage_pct":round(100*len(observed&session_set)/len(sessions),2),
+             "calendar_extra_sessions":len(extra),"recent_missing_dates":[str(d) for d in missing_recent],
+             "expected_date":str(expected_day)}
+    print("Copertura",summary,"date extra",len(extra),flush=True)
+    return df,quality
+
 def collect(symbol,category,now):
     import pandas as pd
     import exchange_calendars as xc
@@ -54,17 +97,7 @@ def collect(symbol,category,now):
     if cal.session_close(expected)>now: expected=cal.previous_session(expected)
     # Raw transaction prices and dividend/split adjusted analytical series.
     df=request("history",lambda:ticker.history(period="10y",interval="1d",auto_adjust=False,actions=True,timeout=18))
-    dates=pd.DatetimeIndex(df.index.date)
-    df=df[dates<=expected].copy()
-    if df.empty: raise ValueError("Storico vuoto")
-    if df.index[-1].date()!=expected.date(): raise ValueError("Ultima seduta attesa mancante")
-    if len(df)<220: raise ValueError("Meno di 220 sedute storiche")
-    dates=pd.DatetimeIndex(df.index.date)
-    if not dates.is_unique or not dates.is_monotonic_increasing: raise ValueError("Date duplicate o fuori ordine")
-    missing=cal.sessions_in_range(dates[0],dates[-1]).difference(dates)
-    if len(missing):
-        df=df[pd.DatetimeIndex(df.index.date)>missing[-1]]
-    if len(df)<220: raise ValueError("Storico continuo insufficiente")
+    df,quality=check_coverage(df,cal,expected)
     rows=[]
     for stamp,r in df.iterrows():
         vals=[float(r[k]) for k in ("Open","Close","Adj Close","High","Low","Volume")]
@@ -80,7 +113,7 @@ def collect(symbol,category,now):
     ter=info.get("annualReportExpenseRatio")
     aum=info.get("totalAssets")
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
-    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(aum),"ter":safe_num(ter),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"ok","retail_ucits":"non verificato","bars":rows}
+    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(aum),"ter":safe_num(ter),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"ok","retail_ucits":"non verificato","quality":quality,"bars":rows}
 
 def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"archive"):
     import pandas as pd
@@ -99,7 +132,7 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
             item=collector(symbol,category,now)
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
             funds[symbol]=item
-            attempts.append({"symbol":symbol,"status":"ok"})
+            attempts.append({"symbol":symbol,"status":"ok","quality":item.get("quality")})
         except (ValueError,ProviderError,KeyError,TypeError,IndexError) as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"error","reason":str(exc)[:180]})
