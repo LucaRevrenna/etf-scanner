@@ -4,20 +4,78 @@
   "session": "2026-12-18",
   "checked_on": "2026-12-20",
   "yfinance_version": "1.9.0",
-  "sample_size": 5,
-  "close_matches": 5,
-  "open_high_low_matches": 5,
-  "volume_exact_matches": 3,
+  "sample_size": 9,
+  "close_matches": 9,
+  "open_high_low_matches": 9,
+  "volume_exact_matches": 6,
   "price_relative_tolerance": 0.001,
   "price_absolute_tolerance": 0.0001,
   "adjusted_close_independent": false,
   "historical_independent": false,
   "samples": [
-    {"symbol":"SWDA.MI","isin":"IE00B4L5Y983","ohlc_match":true,"volume_exact":false,"source":"https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00B4L5Y983&lang=it&mic=ETFP"},
-    {"symbol":"XNAS.MI","isin":"IE00BMFKG444","ohlc_match":true,"volume_exact":true,"source":"https://www.borsaitaliana.it/borsa/etf/scheda/IE00BMFKG444-ETFP.html?lang=it"},
-    {"symbol":"URNU.MI","isin":"IE000NDWFGA5","ohlc_match":true,"volume_exact":true,"source":"https://www.borsaitaliana.it/borsa/etf/scheda/IE000NDWFGA5-ETFP.html"},
-    {"symbol":"AGGH.MI","isin":"IE00BDBRDM35","ohlc_match":true,"volume_exact":true,"source":"https://www.borsaitaliana.it/borsa/etf/scheda/IE00BDBRDM35-ETFP.html?lang=it"},
-    {"symbol":"XEON.MI","isin":"LU0290358497","ohlc_match":true,"volume_exact":false,"source":"https://www.borsaitaliana.it/borsa/etf/scheda/LU0290358497-ETFP.html?lang=it"}
+    {
+      "symbol": "SWDA.MI",
+      "isin": "IE00B4L5Y983",
+      "ohlc_match": true,
+      "volume_exact": false,
+      "source": "https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00B4L5Y983&lang=it&mic=ETFP"
+    },
+    {
+      "symbol": "XNAS.MI",
+      "isin": "IE00BMFKG444",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/scheda/IE00BMFKG444-ETFP.html?lang=it"
+    },
+    {
+      "symbol": "URNU.MI",
+      "isin": "IE000NDWFGA5",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/scheda/IE000NDWFGA5-ETFP.html"
+    },
+    {
+      "symbol": "AGGH.MI",
+      "isin": "IE00BDBRDM35",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/scheda/IE00BDBRDM35-ETFP.html?lang=it"
+    },
+    {
+      "symbol": "XEON.MI",
+      "isin": "LU0290358497",
+      "ohlc_match": true,
+      "volume_exact": false,
+      "source": "https://www.borsaitaliana.it/borsa/etf/scheda/LU0290358497-ETFP.html?lang=it"
+    },
+    {
+      "symbol": "VUAA.MI",
+      "isin": "IE00BFMXXD54",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00BFMXXD54&lang=it&mic=ETFP"
+    },
+    {
+      "symbol": "EIMI.MI",
+      "isin": "IE00BKM4GZ66",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00BKM4GZ66"
+    },
+    {
+      "symbol": "JEDI.MI",
+      "isin": "IE000YU9K6K2",
+      "ohlc_match": true,
+      "volume_exact": true,
+      "source": "https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE000YU9K6K2"
+    },
+    {
+      "symbol": "XDWF.MI",
+      "isin": "IE00BM67HL84",
+      "ohlc_match": true,
+      "volume_exact": false,
+      "source": "https://www.borsaitaliana.it/borsa/etf/dettaglio.html?isin=IE00BM67HL84"
+    }
   ],
   "note": "Una sola seduta, confronto locale con riferimento datato e stesso listing. Nessun prezzo ripubblicato, nessuna promozione dei dati riparati."
 }
