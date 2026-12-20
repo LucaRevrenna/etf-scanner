@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parent
 MARKET = ROOT / "private-data" / "market.json"
 SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9.=-]{0,29}$")
 ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+XETRA_SOURCE = "https://www.cashmarket.deutsche-boerse.com/resource/blob/1528/b52ea43a2edac92e8283d40645d1c076/data/t7-xetr-allTradableInstruments.csv"
 CALENDARS = {"MIL":"XMIL","GER":"XETR","PAR":"XPAR","AMS":"XAMS","LSE":"XLON","EBS":"XSWX","SWX":"XSWX","MCE":"XMAD"}
 
 def valid_isin(s):
@@ -233,7 +234,46 @@ def collect_with_repair(raw_clean,raw_full,cal,expected,fetch_repaired,clean_rep
     raise ValueError(f'Storico non utilizzabile; recupero repair fallito ({repair_error}): {str(raw_error)[:110]}')
 
 
-def collect(symbol,category,now,prior=None,expected_isin=None):
+class IdentityError(Exception):
+    """Contradictory or insufficient listing evidence must not be repaired."""
+
+
+def xetra_identity(symbol, info, provider_isin, expected_isin, catalog_entry, today):
+    """Use a fresh official ISIN -> listing association, never a guessed ticker.
+    A valid contradictory ISIN always blocks the instrument. A missing ISIN is
+    not a disagreement; only the official, unique research listing may proceed
+    and every downloaded history must also confirm its exact listing identity.
+    """
+    if expected_isin and provider_isin and expected_isin != provider_isin:
+        raise IdentityError('ISIN provider diverso dal catalogo ufficiale')
+    if not expected_isin:
+        return 'provider/non confermato'
+    if info.get('symbol') != symbol or info.get('exchange') != 'GER' or info.get('currency') != 'EUR' or info.get('quoteType') != 'ETF':
+        raise IdentityError('ISIN Xetra: identità esatta del listing Yahoo non confermata')
+    if provider_isin == expected_isin:
+        return 'provider+catalogo'
+    r = catalog_entry or {}
+    if not (valid_isin(expected_isin) and r.get('symbol') == symbol
+            and r.get('isin') == expected_isin and r.get('source') == XETRA_SOURCE
+            and r.get('listing_mic') == 'XETR' and r.get('currency') == 'EUR'
+            and r.get('product_type') == 'ETF' and r.get('research_only') is True
+            and r.get('checked_on') == str(today) and r.get('name')):
+        raise IdentityError('ISIN Xetra non confermato e catalogo ufficiale fresco non disponibile')
+    try:
+        source_date = dt.date.fromisoformat(r['source_date'])
+    except (ValueError, KeyError, TypeError):
+        raise IdentityError('ISIN Xetra: data catalogo non verificata')
+    if not today-dt.timedelta(days=10) <= source_date <= today+dt.timedelta(days=3):
+        raise IdentityError('ISIN Xetra: catalogo scaduto')
+    return 'catalogo Xetra + listing Yahoo; ISIN non restituito'
+
+
+def require_xetra_chart(symbol, meta):
+    if (meta.get('symbol'), meta.get('exchangeName'), meta.get('currency'), meta.get('instrumentType')) != (symbol, 'GER', 'EUR', 'ETF'):
+        raise IdentityError('ISIN Xetra: identità della serie prezzi non confermata')
+
+
+def collect(symbol,category,now,prior=None,expected_isin=None,catalog_entry=None):
     import pandas as pd
     import exchange_calendars as xc
     import yfinance as yf
@@ -254,8 +294,9 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
         try: isin=request("isin",ticker.get_isin)
         except Exception: isin=""
     provider_isin=isin if valid_isin(isin) else None
-    if symbol.endswith('.DE') and expected_isin and not provider_isin:raise ValueError('ISIN Xetra non confermato dal provider')
-    if expected_isin and provider_isin and expected_isin!=provider_isin: raise ValueError('ISIN provider diverso dal catalogo ufficiale')
+    if expected_isin and provider_isin and expected_isin!=provider_isin: raise IdentityError('ISIN provider diverso dal catalogo ufficiale')
+    verified_xetra = symbol.endswith('.DE') and bool(expected_isin)
+    identity_status = xetra_identity(symbol,info,provider_isin,expected_isin,catalog_entry,now.tz_convert('UTC').date()) if verified_xetra else ('provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato')
     isin=provider_isin or expected_isin
     cal=xc.get_calendar(CALENDARS[exchange])
     expected=cal.date_to_session(now.tz_convert(cal.tz).date(),direction="previous")
@@ -267,7 +308,12 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
         elif bounded:
             opts.update(start=str((expected-pd.Timedelta(days=60)).date()),end=str((expected+pd.Timedelta(days=1)).date()))
         else: opts['period']=period
-        return request('history_repair' if repair else 'history',lambda:ticker.history(**opts))
+        frame=request('history_repair' if repair else 'history',lambda:ticker.history(**opts))
+        # Verify the actual history response, not just the requested ticker.
+        # IdentityError intentionally bypasses the price-recovery fallbacks.
+        if verified_xetra:
+            require_xetra_chart(symbol,ticker.get_history_metadata(repair=repair))
+        return frame
     def clean(frame,label):
         diagnostics.append({'method':label,'rows':len(frame),'missing_latest_fields':bar_fields_missing(frame)})
         print('ETF_FEED',json.dumps({'symbol':symbol,**diagnostics[-1]}),flush=True)
@@ -276,7 +322,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
     def has_latest(frame):return not frame.empty and frame.index[-1].date()==expected.date()
     diagnostics=[];rejected=[];df=None;raw_full=None;mode='full'
     # Small incremental request first; never mix different listings, currencies or revised adjusted series.
-    if can_increment(prior,isin,exchange,currency):
+    if can_increment(prior,isin,exchange,currency) and (not verified_xetra or prior.get('identity_status')==identity_status):
         try:
             tail,rej=clean(history(bounded=True),'incrementale-date');rejected.extend(rej)
             if has_latest(tail):
@@ -311,7 +357,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
     quality.update(latest_expected_session=str(expected.date()),latest_available_session=str(last_valid.date()),rejected_price_bars=len(repair_rejected if origin=='repaired' else rejected),recent_rejected_dates=[d for d,reason in (repair_rejected if origin=='repaired' else rejected)[-10:]],acquisition_mode=mode,requests=diagnostics,**provenance)
     rows=[[stamp.date().isoformat(),*[round(float(r[k]),6) for k in ('Open','Close','Adj Close','Volume')]] for stamp,r in df.iterrows()]
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
-    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":'provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato',"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","data_origin":origin,"status":"stale" if stale else "repaired" if origin=="repaired" else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
+    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":identity_status,"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","data_origin":origin,"status":"stale" if stale else "repaired" if origin=="repaired" else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
 
 def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"private-data"/"archive",limit=None,selected_symbols=None,max_seconds=None):
     import pandas as pd
@@ -343,9 +389,9 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
         last_attempt[symbol]=now.isoformat()
         try:
             expected_isin=catalog.get(symbol,{}).get('isin')
-            item=collector(symbol,category,now,prior=funds.get(symbol),expected_isin=expected_isin) if collector is collect else collector(symbol,category,now)
+            item=collector(symbol,category,now,prior=funds.get(symbol),expected_isin=expected_isin,catalog_entry=catalog.get(symbol)) if collector is collect else collector(symbol,category,now)
             if catalog.get(symbol,{}).get('research_only'):
-                item={**item,'research_only':True,'identity_status':'Xetra + ISIN provider','retail_ucits':'UCITS e Fineco da verificare'}
+                item={**item,'research_only':True,'retail_ucits':'UCITS e Fineco da verificare'}
             if expected_isin and item.get('isin')!=expected_isin:raise ValueError('ISIN non coerente con il catalogo')
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
             status=item.get("status")
@@ -354,11 +400,11 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
                 funds[symbol]=item
             else:
                 funds[symbol]={**funds[symbol],"status":"stale"}
-            attempt={"symbol":symbol,"status":status,"quality":item.get("quality")}
+            attempt={"symbol":symbol,"status":status,"quality":item.get("quality"),"identity_status":item.get("identity_status")}
             if status=="stale": attempt["reason"]="Chiusura della seduta attesa assente o non valida; storico disponibile solo per ricerca"
             if status=="repaired": attempt["reason"]="Seduta recuperata e coerente; fonte indipendente e rettifiche non confermate. Solo ricerca."
             attempts.append(attempt)
-        except (ValueError,ProviderError,KeyError,TypeError,IndexError) as exc:
+        except (ValueError,IdentityError,ProviderError,KeyError,TypeError,IndexError) as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"error","reason":str(exc)[:180]})
         except Exception as exc:

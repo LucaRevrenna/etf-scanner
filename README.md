@@ -1,4 +1,4 @@
-# ETF SCANNER 0.4.2 – Catalogo, raccolta privata, BOOST e PAC Optimizer
+# ETF SCANNER 0.4.3 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -42,6 +42,13 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Workflow di acquisizione giornaliera opzionale e GitHub Pages opzionale.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
+
+## Novità 0.4.3 — associazione ISIN / listing Xetra
+
+- L'ISIN del riferimento ufficiale Xetra (attivo, EUR, ETF, associazione univoca, fonte fresca) può essere utilizzato quando il lookup ISIN di yfinance non restituisce un ISIN valido. Si richiede la concordanza esatta di ticker, mercato Xetra (GER), valuta EUR e tipo ETF sia nella scheda Yahoo sia nei metadati della serie scaricata. Nessun cambio di borsa, ticker indovinato o matching per nome. Un ISIN valido restituito dal lookup ma diverso da quello ufficiale, o un'identità della serie discordante, blocca lo strumento. Il risultato è contrassegnato come catalogo Xetra + listing Yahoo, non come ISIN confermato indipendentemente dal provider.
+- Il lookup sperimentale di yfinance può consultare un servizio terzo; non è garanzia di conferma diretta da Yahoo. Il test di ricerca per ISIN ha trovato il ticker Xetra esatto solo per 2 dei primi 6 candidati; per tutti e 6 i metadati quote e chart coincidevano. Il metodo nuovo non dipende dalla presenza dell'ISIN nella ricerca per testo.
+- La diagnostica distingue serie accettate con lookup ISIN concordante da serie associate mediante catalogo/quote/chart, senza pubblicare i simboli Xetra. Si riprova una sola volta dal primo blocco dopo il cambio di regola, conservando i conteggi della precedente prova ma non sommandoli al nuovo ciclo.
+- Identità coerente non equivale a prezzi validati, UCITS, KID o disponibilità Fineco: tutti i candidati nuovi restano solo ricerca e devono superare gli stessi filtri di qualità e calendario. Nessuna promozione operativa automatica, nessuna modifica al PRE-PUMP.
 
 ## Novità 0.4.2 — avanzamento automatico a blocchi
 

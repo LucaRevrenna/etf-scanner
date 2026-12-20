@@ -4,10 +4,10 @@ Publish aggregate counts only; whole reference rows are not redistributed.
 import argparse, csv, datetime as dt, io, json, re, urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
-from scanner import ROOT, safe_symbol, valid_isin
+from scanner import ROOT, safe_symbol, valid_isin, XETRA_SOURCE
 from shared import atomic
 
-SOURCE='https://www.cashmarket.deutsche-boerse.com/resource/blob/1528/b52ea43a2edac92e8283d40645d1c076/data/t7-xetr-allTradableInstruments.csv'
+SOURCE=XETRA_SOURCE
 STATUS=ROOT/'docs'/'catalog-status.json'
 REQUIRED={'Product Status','Instrument Status','Instrument','ISIN','Mnemonic','MIC Code','Instrument Type','Currency','Product Assignment Group Description','First Trading Date','Last Trading Date'}
 MAX_BYTES=16*1024*1024
@@ -56,7 +56,7 @@ def import_xetra(raw,seed,today=None):
         # The official instrument type is ETF, not proof of UCITS or retail availability.
         # Group RENTEN explicitly indicates bonds; everything else needs issuer classification.
         category='Obbligazionario (da verificare)' if 'RENTEN' in group.upper() else 'Da classificare'
-        row={'symbol':symbol,'isin':isin,'name':name,'category':category,'currency':'EUR','listing_mic':'XETR','product_type':'ETF','ucits_status':'da verificare','ucits_name_hint':ucits_hint,'broker_status':'non verificato','source':SOURCE,'source_group':group,'checked_on':str(today),'research_only':True}
+        row={'symbol':symbol,'isin':isin,'name':name,'category':category,'currency':'EUR','listing_mic':'XETR','product_type':'ETF','ucits_status':'da verificare','ucits_name_hint':ucits_hint,'broker_status':'non verificato','source':SOURCE,'source_group':group,'checked_on':str(today),'source_date':str(source_date),'research_only':True}
         candidates[isin].append(row);by_symbol[symbol].add(isin)
     if not counts['etf_listings'] or not candidates:raise ValueError('Catalogo ETF vuoto')
     known={r['isin'] for r in seed['universe']}; expanded=[]

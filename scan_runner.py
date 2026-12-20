@@ -68,6 +68,7 @@ def batch_order(cfg,prior,extra,core_symbols,research_limit=60):
 # Stable order independent of the exchange's row order. Persist one opaque cursor
 # and aggregate counts only, never the Xetra reference rows or price observations.
 RESULT_STATES=('ok','repaired','stale','error','pending')
+IDENTITY_POLICY=2
 
 def cursor_key(row):
     return hashlib.sha256(('etf-scanner-cursor-v1:'+row['isin']).encode()).hexdigest()
@@ -77,6 +78,12 @@ def rotating_probe(rows,previous,limit=60):
     """Plan an explicit scan cycle; newly inserted IDs before the cursor wait for next cycle.
     A source change never forces a reset to the first ticker. No wrap mid-batch."""
     previous=previous if isinstance(previous,dict) and previous.get('mode')=='diagnostic_rotation' else {}
+    # One explicit restart when the identity rule changes. Previous failures
+    # were not tested under this policy; retain their aggregate audit summary.
+    previous_probe=previous.get('previous_identity_probe')
+    if previous and previous.get('identity_policy')!=IDENTITY_POLICY:
+        previous_probe={'attempted':sum(max(0,int(previous.get('cycle_counts',{}).get(k,0))) for k in RESULT_STATES if k!='pending'),'errors':max(0,int(previous.get('cycle_counts',{}).get('error',0)))}
+        previous={}
     cursor=previous.get('cursor','')
     if not isinstance(cursor,str) or (cursor and not re.fullmatch('[a-f0-9]{64}',cursor)):cursor=''
     cycle=max(1,int(previous.get('cycle',1)))
@@ -89,7 +96,8 @@ def rotating_probe(rows,previous,limit=60):
     batch=previous.get('last_batch',{});attempted=sum(batch.get(k,0) for k in RESULT_STATES if k!='pending')
     if attempted>=20 and batch.get('error',0)/attempted>=.9:limit=min(limit,20)
     selected=tail[:max(0,min(60,limit))]
-    state={'mode':'diagnostic_rotation','cycle':cycle,'cursor':cursor,'cycle_counts':counts,'catalog_count':len(ordered),'remaining_at_start':len(tail),'complete':False,'batch_limit':limit}
+    state={'mode':'diagnostic_rotation','identity_policy':IDENTITY_POLICY,'cycle':cycle,'cursor':cursor,'cycle_counts':counts,'catalog_count':len(ordered),'remaining_at_start':len(tail),'complete':False,'batch_limit':limit}
+    if previous_probe is not None:state['previous_identity_probe']=previous_probe
     return selected,state
 
 
@@ -184,6 +192,9 @@ def main():
         private_research={r['symbol'] for r in cfg['universe'] if r.get('research_only')}
         public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in RESULT_STATES}
         public['research_error_counts']=research_error_counts(result['attempts'],private_research)
+        # Only accepted series, no listing identifiers or prices.
+        evidence={'provider+catalogo':'provider_isin','catalogo Xetra + listing Yahoo; ISIN non restituito':'catalog_quote_chart'}
+        public['research_identity_counts']=dict(Counter(evidence[a['identity_status']] for a in result['attempts'] if a['symbol'] in private_research and a['status'] in ('ok','repaired','stale') and a.get('identity_status') in evidence))
         if key:
             count=sum(s in result['last_attempt'] for s in private_research)
             public['rotation']={'mode':'private_rotation','catalog_count':len(private_research),'attempted_distinct':count,'remaining':len(private_research)-count,'last_batch':public['research_totals'],'stored_histories':sum(f['symbol'] in private_research for f in result['funds'])}

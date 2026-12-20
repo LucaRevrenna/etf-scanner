@@ -54,3 +54,6 @@ Recupero Yahoo `repair=True` integrato solo quando la raccolta originale non sup
 
 ### ETF 0.4.2
 Checkpoint diagnostico di rotazione stabile e aggregato dei fallimenti; i candidati rinviati restano da tentare, senza pubblicare serie o interi riferimenti Xetra. Solo workflow ETF, archivio personale indipendente.
+
+### ETF 0.4.3
+Identità Xetra risolta tramite riferimento ufficiale univoco e fresco, controllo esatto della scheda e dei metadati del grafico Yahoo; ISIN divergente sempre bloccante. Provenienza distinta e riavvio una tantum della rotazione diagnostica. Candidati Xetra sempre in ricerca, nessun accesso al PRE-PUMP.
