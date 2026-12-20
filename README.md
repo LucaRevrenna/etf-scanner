@@ -1,4 +1,4 @@
-# ETF SCANNER 0.4.3 – Catalogo, raccolta privata, BOOST e PAC Optimizer
+# ETF SCANNER 0.4.4 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -42,6 +42,13 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Workflow di acquisizione giornaliera opzionale e GitHub Pages opzionale.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
+
+## Novità 0.4.4 — quattro blocchi giornalieri e monitor storico
+
+- Raccolta programmata tutti i giorni alle 00:15, 06:15, 12:15 e 20:15 UTC (01:15, 07:15, 13:15 e 21:15 in Italia in inverno), anche nel weekend per gli storici. Ogni esecuzione conserva il budget e i controlli del provider, include i 50 strumenti rivisti e fino a 60 nuovi candidati Xetra; il gruppo di concorrenza serializza i run. Gli orari GitHub possono slittare.
+- Con 2.946 candidati ancora da tentare dopo il primo blocco di 60, il limite teorico di 240 candidati/giorno richiede circa 13 giorni di calendario; ritardi, cooldown, catalogo non disponibile o controlli falliti possono allungare i tempi. In modalità diagnostica il blocco scende a 20 anche dopo almeno 10 rinvii. Il checkpoint corrente non viene azzerato.
+- Monitoraggio aggregato del blocco: storici accettati, barre totali, lunghezza minima/mediana/massima, copertura sedute, intervallo ultima seduta disponibile, numero di storici realmente conservati nell'archivio cifrato. Nessun prezzo, volume o identificativo Xetra nei nuovi aggregati. Il conteggio per blocco esclude candidati non selezionati e serie vecchie dopo tentativo fallito.
+- Senza il secret ETF_DATA_PASSPHRASE si verifica la disponibilità degli storici ma non si conservano i prezzi: non confondere ricostruzioni accettate con un archivio recuperabile. Prima di attivare raccolta storica persistente verificare i termini del feed; i candidati Xetra e le serie riparate restano solo ricerca.
 
 ## Novità 0.4.3 — associazione ISIN / listing Xetra
 

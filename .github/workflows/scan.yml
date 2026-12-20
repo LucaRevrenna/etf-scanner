@@ -10,7 +10,9 @@ on:
     branches: [main]
     paths: [scanner.py, scan_runner.py, catalog_discovery.py, config/universe.json, .github/workflows/scan.yml]
   schedule:
-    - cron: "15 20 * * 1-5"
+    # Historical downloads may continue on non-trading days. Four spaced runs,
+    # serialized by the existing concurrency guard; no parallel provider requests.
+    - cron: "15 0,6,12,20 * * *"
 permissions:
   contents: write
 concurrency:

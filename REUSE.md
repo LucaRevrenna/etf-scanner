@@ -57,3 +57,6 @@ Checkpoint diagnostico di rotazione stabile e aggregato dei fallimenti; i candid
 
 ### ETF 0.4.3
 Identità Xetra risolta tramite riferimento ufficiale univoco e fresco, controllo esatto della scheda e dei metadati del grafico Yahoo; ISIN divergente sempre bloccante. Provenienza distinta e riavvio una tantum della rotazione diagnostica. Candidati Xetra sempre in ricerca, nessun accesso al PRE-PUMP.
+
+### ETF 0.4.4
+Quattro finestre giornaliere serializzate indipendenti da PRE-PUMP; diagnostica aggregata della lunghezza e qualità storici per blocco, conteggio archivio distinto dai download e checkpoint preservato.

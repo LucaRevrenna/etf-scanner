@@ -2,7 +2,7 @@
 Raw OHLCV stays in a disposable local workspace. Encrypted history may be hosted.
 No external provider account created; Yahoo probe only, no automatic official scraping.
 """
-import argparse, csv, json, os, tempfile, math, hashlib, re
+import argparse, csv, json, os, tempfile, math, hashlib, re, statistics
 from collections import Counter
 from pathlib import Path
 from scanner import scan, safe_symbol, valid_isin, ROOT, save_snapshot
@@ -94,7 +94,7 @@ def rotating_probe(rows,previous,limit=60):
     counts={k:max(0,int(previous.get('cycle_counts',{}).get(k,0))) for k in RESULT_STATES if k!='pending'}
     # Slow down after a large high-error batch; allow later success to restore throughput.
     batch=previous.get('last_batch',{});attempted=sum(batch.get(k,0) for k in RESULT_STATES if k!='pending')
-    if attempted>=20 and batch.get('error',0)/attempted>=.9:limit=min(limit,20)
+    if (attempted>=20 and batch.get('error',0)/attempted>=.9) or batch.get('pending',0)>=10:limit=min(limit,20)
     selected=tail[:max(0,min(60,limit))]
     state={'mode':'diagnostic_rotation','identity_policy':IDENTITY_POLICY,'cycle':cycle,'cursor':cursor,'cycle_counts':counts,'catalog_count':len(ordered),'remaining_at_start':len(tail),'complete':False,'batch_limit':limit}
     if previous_probe is not None:state['previous_identity_probe']=previous_probe
@@ -133,6 +133,20 @@ def research_error_counts(attempts,symbols):
         else:kind='other'
         counts[kind]+=1
     return dict(counts)
+
+
+def research_history_stats(result, planned_symbols):
+    """Report only aggregate history quality for this planned block, never
+    identifiers, actual prices, volume, or old cached series after a failed attempt.
+    Counts describe successful downloads/repairs, not independent validation."""
+    histories=[a for a in result['attempts'] if a['symbol'] in planned_symbols and a['status'] in ('ok','repaired','stale') and isinstance(a.get('history_bars'),int) and a['history_bars']>0]
+    lengths=[a['history_bars'] for a in histories]
+    coverage=[v for a in histories if isinstance(v:=(a.get('quality') or {}).get('coverage_pct'),(int,float)) and math.isfinite(v) and 0<=v<=100]
+    dates=[d for a in histories if isinstance(d:=(a.get('quality') or {}).get('latest_available_session'),str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}',d)]
+    return {'accepted_histories':len(histories),'bars_total':sum(lengths),
+            'bars_min':min(lengths) if lengths else None,'bars_median':statistics.median(lengths) if lengths else None,'bars_max':max(lengths) if lengths else None,
+            'coverage_min_pct':min(coverage) if coverage else None,'coverage_median_pct':statistics.median(coverage) if coverage else None,
+            'latest_session_min':min(dates) if dates else None,'latest_session_max':max(dates) if dates else None}
 
 
 def main():
@@ -190,11 +204,17 @@ def main():
             atomic(SEALED,json.dumps(seal(result,key),separators=(',',':')).encode());private_available=True;sealed_updated_at=result['updated_at']
         public=public_diagnostics(result,private_available,sealed_updated_at,'private' if key else 'probe',set(core_symbols))
         private_research={r['symbol'] for r in cfg['universe'] if r.get('research_only')}
-        public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in RESULT_STATES}
-        public['research_error_counts']=research_error_counts(result['attempts'],private_research)
+        planned_research=set(selected)&private_research
+        public['research_totals']={k:sum(a['symbol'] in planned_research and a['status']==k for a in result['attempts']) for k in RESULT_STATES}
+        public['research_error_counts']=research_error_counts(result['attempts'],planned_research)
+        public['research_history_stats']=research_history_stats(result,planned_research)
+        public['research_history_stats']['stored_histories']=sum(f['symbol'] in private_research for f in result['funds']) if key else None if private_available else 0
+        public['research_history_stats']['archive_active']=bool(key)
+        public['research_history_stats']['archive_updated_at']=sealed_updated_at
+        public['scan_plan']={'batch_target':60,'runs_per_day':4,'schedule_utc':['00:15','06:15','12:15','20:15']}
         # Only accepted series, no listing identifiers or prices.
         evidence={'provider+catalogo':'provider_isin','catalogo Xetra + listing Yahoo; ISIN non restituito':'catalog_quote_chart'}
-        public['research_identity_counts']=dict(Counter(evidence[a['identity_status']] for a in result['attempts'] if a['symbol'] in private_research and a['status'] in ('ok','repaired','stale') and a.get('identity_status') in evidence))
+        public['research_identity_counts']=dict(Counter(evidence[a['identity_status']] for a in result['attempts'] if a['symbol'] in planned_research and a['status'] in ('ok','repaired','stale') and a.get('identity_status') in evidence))
         if key:
             count=sum(s in result['last_attempt'] for s in private_research)
             public['rotation']={'mode':'private_rotation','catalog_count':len(private_research),'attempted_distinct':count,'remaining':len(private_research)-count,'last_batch':public['research_totals'],'stored_histories':sum(f['symbol'] in private_research for f in result['funds'])}

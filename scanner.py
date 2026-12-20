@@ -400,7 +400,7 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
                 funds[symbol]=item
             else:
                 funds[symbol]={**funds[symbol],"status":"stale"}
-            attempt={"symbol":symbol,"status":status,"quality":item.get("quality"),"identity_status":item.get("identity_status")}
+            attempt={"symbol":symbol,"status":status,"quality":item.get("quality"),"identity_status":item.get("identity_status"),"history_bars":len(item["bars"])}
             if status=="stale": attempt["reason"]="Chiusura della seduta attesa assente o non valida; storico disponibile solo per ricerca"
             if status=="repaired": attempt["reason"]="Seduta recuperata e coerente; fonte indipendente e rettifiche non confermate. Solo ricerca."
             attempts.append(attempt)
