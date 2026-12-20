@@ -1,7 +1,7 @@
 """Daily, independent ETF market ingestion. Never sends orders or stores holdings."""
-import argparse, datetime as dt, gzip, hashlib, json, math, re, sys
+import argparse, datetime as dt, gzip, hashlib, json, math, re, sys, time
 from pathlib import Path
-from shared import atomic, request, ProviderError
+from shared import atomic, request, ProviderError, failures
 
 ROOT = Path(__file__).resolve().parent
 MARKET = ROOT / "private-data" / "market.json"
@@ -184,11 +184,13 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
     exchange=info.get("exchange")
     if exchange not in CALENDARS: raise ValueError("Borsa non supportata")
     if symbol.endswith('.MI') and exchange!='MIL':raise ValueError('Mercato Yahoo diverso dal listing Milano')
+    if symbol.endswith('.DE') and exchange!='GER':raise ValueError('Mercato Yahoo diverso dal listing Xetra')
     isin=info.get("isin") or ""
     if not valid_isin(isin):
         try: isin=request("isin",ticker.get_isin)
         except Exception: isin=""
     provider_isin=isin if valid_isin(isin) else None
+    if symbol.endswith('.DE') and expected_isin and not provider_isin:raise ValueError('ISIN Xetra non confermato dal provider')
     if expected_isin and provider_isin and expected_isin!=provider_isin: raise ValueError('ISIN provider diverso dal catalogo ufficiale')
     isin=provider_isin or expected_isin
     cal=xc.get_calendar(CALENDARS[exchange])
@@ -217,7 +219,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
                     df,_=check_coverage(combined,cal,expected);mode='incremental'
         except (ValueError,ProviderError,KeyError,IndexError,TypeError):df=None
     if df is None:
-        df,rej=clean(history('10y'),'storico-10y');rejected.extend(rej)
+        df,rej=clean(history('2y' if symbol.endswith('.DE') else '10y'),'storico-Xetra-2y' if symbol.endswith('.DE') else 'storico-10y');rejected.extend(rej)
         if not has_latest(df):
             # Different date-bounded request; not an independent provider. Never infer a missing close.
             try:
@@ -237,7 +239,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
     return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":'provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato',"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"stale" if stale else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
 
-def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"private-data"/"archive",limit=None):
+def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"private-data"/"archive",limit=None,selected_symbols=None,max_seconds=None):
     import pandas as pd
     now=now if now is not None else pd.Timestamp.now(tz="UTC")
     old=read_market(path)
@@ -246,17 +248,30 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
     universe={safe_symbol(x["symbol"]):str(x.get("category") or "Non classificato") for x in config["universe"]}
     benchmark=safe_symbol(config["benchmark"])
     universe.setdefault(benchmark,"Benchmark")
+    old_research={x["symbol"] for x in old.get("catalog",[]) if x.get("research_only")}
     for symbol,category in old.get("requested_symbols",{}).items():
-        universe.setdefault(safe_symbol(symbol),str(category))
+        if symbol not in old_research:universe.setdefault(safe_symbol(symbol),str(category))
     for s in additional: universe.setdefault(safe_symbol(s),"Da classificare")
     catalog={safe_symbol(x['symbol']):x for x in config['universe']}
-    for idx,(symbol,category) in enumerate(universe.items()):
-        if limit is not None and idx>=limit:
+    selected=set(selected_symbols) if selected_symbols is not None else None
+    # The provided order permits a bounded research batch, while retaining the whole catalogue.
+    ordered=([s for s in dict.fromkeys(selected_symbols) if s in universe]+[s for s in universe if s not in selected]) if selected is not None else list(universe)
+    last_attempt=dict(old.get('last_attempt',{}))
+    deadline=time.monotonic()+max_seconds if max_seconds is not None else float("inf")
+    for idx,symbol in enumerate(ordered):
+        category=universe[symbol]
+        if (selected is not None and symbol not in selected) or (limit is not None and idx>=limit) or time.monotonic()>=deadline:
             if symbol in funds:funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"pending","reason":"In attesa di scansione completa"});continue
+        if failures.get('global',(0,0))[1]>time.time() and collector is collect:
+            if symbol in funds:funds[symbol]={**funds[symbol],'status':'stale'}
+            attempts.append({'symbol':symbol,'status':'pending','reason':'Fornitore sospeso; tentativo rinviato'});continue
+        last_attempt[symbol]=now.isoformat()
         try:
             expected_isin=catalog.get(symbol,{}).get('isin')
             item=collector(symbol,category,now,prior=funds.get(symbol),expected_isin=expected_isin) if collector is collect else collector(symbol,category,now)
+            if catalog.get(symbol,{}).get('research_only'):
+                item={**item,'research_only':True,'identity_status':'Xetra + ISIN provider','retail_ucits':'UCITS e Fineco da verificare'}
             if expected_isin and item.get('isin')!=expected_isin:raise ValueError('ISIN non coerente con il catalogo')
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
             status=item.get("status")
@@ -274,10 +289,11 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
         except Exception as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"error","reason":type(exc).__name__})
-    result={"schema":1,"project":"etf-scanner","updated_at":now.isoformat(),"benchmark":benchmark,"requested_symbols":universe,"funds":[funds[s] for s in universe if s in funds],"attempts":attempts}
+    result={"schema":1,"project":"etf-scanner","updated_at":now.isoformat(),"benchmark":benchmark,"requested_symbols":universe,"funds":[funds[s] for s in universe if s in funds],"attempts":attempts,"last_attempt":{s:last_attempt[s] for s in universe if s in last_attempt},"catalog":list(catalog.values())}
     save_snapshot(result,path,archive_dir)
     print(f"ETF: {sum(a['status']=='ok' for a in attempts)}/{len(attempts)} dati aggiornati")
     for a in attempts:
+        if catalog.get(a["symbol"],{}).get("research_only"):continue
         f=funds.get(a["symbol"])
         print("ETF_RESULT",json.dumps({"symbol":a["symbol"],"status":a["status"],"reason":a.get("reason"),
              "bars":len(f["bars"]) if f else 0,"last_date":f["bars"][-1][0] if f else None,

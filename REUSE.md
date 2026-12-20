@@ -45,3 +45,6 @@ Catalogo ETFplus verificato per ticker/ISIN, acquisizione incrementale e diagnos
    verificata, log deduplicato, watchdog.
 7. Esportazione backup portabile e test Android PWA/offline; monitoraggio
    dimensioni archive; segmentazione per data e compressione incrementale.
+
+### ETF 0.4.0
+Nuovi componenti autonomi: `catalog_discovery.py` importa il riferimento ufficiale Xetra; `scan_runner.py` pianifica batch con budget e rotazione, metadati ampliati cifrati; `docs/catalog-status.json` contiene solo aggregati e `docs/app.js` espone ricerca e conteggi. Nessun dato, secret o workflow PRE-PUMP riutilizzato.

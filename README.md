@@ -1,4 +1,4 @@
-# ETF SCANNER 0.3.0 – Catalogo, raccolta privata, BOOST e PAC Optimizer
+# ETF SCANNER 0.4.0 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -42,6 +42,14 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Workflow di acquisizione giornaliera opzionale e GitHub Pages opzionale.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
+
+## Novità 0.4.0 — discovery senza tetto di 50
+
+- Fonte ufficiale: [Deutsche Börse T7 Xetra — elenco strumenti](https://www.cashmarket.deutsche-boerse.com/resource/blob/1528/b52ea43a2edac92e8283d40645d1c076/data/t7-xetr-allTradableInstruments.csv). CSV giornaliero, schema documentato, niente scraping del sito. Validati MIC, tipo ETF (non ETC/ETN), stato Active/Active, ISIN, valuta, date di negoziazione e collisioni ticker. Una sola quotazione EUR per ISIN; Milano verificata ha precedenza. Non confondere numero di righe, ISIN e UCITS.
+- Primo import locale (20/12/2026, file T7 riferito al 21/12/2026): 3.285 righe ETF, 3.170 ISIN nel file, 3.052 ISIN attivi in EUR, 46 sovrapposti ai 50 ETFplus; **3.056 candidati distinti**, di cui 3.006 in verifica. Non è un elenco completo di tutti i mercati europei né garanzia di acquisto Fineco. Il dataset T7 non attesta UCITS/KID/negoziabilità in Italia: le nuove righe entrano solo in ricerca, obbligazionari da verificare separati. Nulla viene promosso automaticamente al BOOST o PAC.
+- `catalog_discovery.py` ricostruisce l'universo a ogni scansione, conserva pubblicamente solo i conteggi in `docs/catalog-status.json`; l'elenco unificato è consultabile nell'archivio cifrato personale dopo sblocco. File originale non ripubblicato. Fonte non disponibile o schema cambiato: ultimo conteggio marcato stale, nessuna nuova ricerca su righe non aggiornate. `python catalog_discovery.py --file /percorso/file.csv` valida un file locale.
+- Senza secret: 9 probe Milano e fino a 2 probe Xetra, senza pubblicare prezzi. Con secret: benchmark, fino a 5 nuovi candidati, 50 strumenti rivisti, eventuali ticker aggiuntivi, fino ad altri 20 candidati; rotazione per data dell'ultimo tentativo, budget 900 secondi più eventuale richiesta in corso. Circuit breaker 429. Il resto resta in attesa; storia precedente non diventa live. Xetra richiede valuta EUR, exchange GER e ISIN Yahoo coincidente, storico massimo 2 anni per i candidati. La rotazione estesa richiede molte sessioni; non è una scansione live simultanea dell'intero universo. Prima di ampliare il ritmo verificare qualità/diritti del feed e limiti del provider. Non esiste ancora un secondo operatore prezzi indipendente.
+- BOOST conserva soglia di copertura 80% dei soli ETF classificati e benchmark coerente; il PAC non usa prezzi di candidati non verificati. La web app distingue catalogo totale, candidati, validi e lista cercabile/paginata; i dati personali sono invariati. Nessun cambiamento a PRE-PUMP.
 
 ## Novità 0.3.0 – privacy e affidabilità
 - **Catalogo pubblico:** `config/universe.json` e copia `docs/catalog.json` con fonte, ticker, ISIN e categoria; nessuna posizione o importo personale. 47 ETF candidabili al filtro BOOST, i 2 difensivi e SWDA restano fuori. Verificare anche la negoziabilità Fineco. Ticker senza `.MI` e ISIN riconosciuti nel PAC anche prima dei prezzi.

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "status": "ok",
+  "source": "Deutsche Börse Xetra — T7 All tradable instruments",
+  "source_date": "2026-12-21",
+  "checked_on": "2026-12-20",
+  "source_url": "https://www.cashmarket.deutsche-boerse.com/resource/blob/1528/b52ea43a2edac92e8283d40645d1c076/data/t7-xetr-allTradableInstruments.csv",
+  "curated": 50,
+  "etf_listings": 3285,
+  "unique_isin": 3170,
+  "active_listings": 3268,
+  "active_isin": 3155,
+  "eur_listings": 3052,
+  "eur_isin": 3052,
+  "overlap_milan": 46,
+  "new_candidates": 3006,
+  "combined_candidates": 3056,
+  "ucits_pending": 3006,
+  "excluded_or_unresolved": {
+    "inactive_listings": 17,
+    "outside_trading_dates": 0,
+    "other_currency_listings": 216,
+    "invalid_identity": 0,
+    "invalid_dates": 0,
+    "invalid_symbol": 0,
+    "ambiguous_isin": 0
+  }
+}

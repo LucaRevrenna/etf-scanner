@@ -8,7 +8,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: [scanner.py, scan_runner.py, config/universe.json]
+    paths: [scanner.py, scan_runner.py, catalog_discovery.py, config/universe.json, .github/workflows/scan.yml]
   schedule:
     - cron: "15 20 * * 1-5"
 permissions:
@@ -54,7 +54,7 @@ jobs:
         run: |
           git config user.name "etf-scanner[bot]"
           git config user.email "etf-scanner@users.noreply.github.com"
-          git add docs/market.json
+          git add docs/market.json docs/catalog-status.json
           if [ -f docs/market.sealed.json ]; then git add docs/market.sealed.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "ETF data update"
