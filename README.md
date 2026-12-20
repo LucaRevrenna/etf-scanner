@@ -143,3 +143,7 @@ I test includono regressioni per BOOST su dati stale, esclusione monetari/obblig
 
 ## Origine dei componenti
 Vedi [REUSE.md](REUSE.md). Nessuna operazione di scrittura sul repository originale.
+
+### Diagnostica separata: yfinance `repair=True`
+
+Il workflow `ETF Yahoo repair comparison` confronta il metodo standard con la modalità di riparazione yfinance su cinque ETFplus, per la seduta del 18/12/2026. Installa le dipendenze opzionali di repair soltanto nel job diagnostico. Registra esclusivamente presenza dei campi, conteggi, cambiamenti dei campi e superamento dei controlli, senza pubblicare prezzi. Nessun aggiornamento dello scanner operativo: una barra ricostruita non è conferma indipendente del prezzo ufficiale. TradingView non fornisce un'API dati pubblica per questo impiego; i grafici/link eventualmente disponibili non equivalgono a una licenza di raccolta automatica.
