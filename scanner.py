@@ -139,6 +139,24 @@ def collect(symbol,category,now):
     if cal.session_close(expected)>now: expected=cal.previous_session(expected)
     # Raw transaction prices and dividend/split adjusted analytical series.
     df=request("history",lambda:ticker.history(period="10y",interval="1d",auto_adjust=False,actions=True,timeout=18))
+    # Record the exact missing field and try an independent short-window response.
+    fields=["Open","High","Low","Close","Adj Close","Volume","Dividends","Stock Splits"]
+    def last_row(frame):
+        return [(str(stamp.date()), {k:(float(r[k]) if k in r and math.isfinite(float(r[k])) else None) for k in fields}) for stamp,r in frame.tail(2).iterrows()]
+    print(symbol,"latest long history",last_row(df),flush=True)
+    test,_=clean_price_bars(df.tail(1))
+    if test.empty:
+        try:
+            short=request("history",lambda:ticker.history(period="1mo",interval="1d",auto_adjust=False,actions=True,timeout=18))
+            print(symbol,"latest short history",last_row(short),flush=True)
+            test_short,_=clean_price_bars(short.tail(1))
+            if not test_short.empty and short.index[-1].date()==df.index[-1].date():
+                # Accept the short-window row only when preceding adjusted/raw values agree.
+                prior_short=short.iloc[-2]; prior_long=df.iloc[-2]
+                if all(math.isclose(float(prior_short[k]),float(prior_long[k]),rel_tol=.001) for k in ("Close","Adj Close")):
+                    df.loc[df.index[-1],short.columns.intersection(df.columns)]=short.iloc[-1][short.columns.intersection(df.columns)].values
+        except Exception as exc:
+            print(symbol,"short-window diagnostic",type(exc).__name__,flush=True)
     df,rejected=clean_price_bars(df)
     df,quality=check_coverage(df,cal,expected)
     quality["rejected_price_bars"]=len(rejected)
