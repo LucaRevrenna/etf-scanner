@@ -48,3 +48,6 @@ Catalogo ETFplus verificato per ticker/ISIN, acquisizione incrementale e diagnos
 
 ### ETF 0.4.0
 Nuovi componenti autonomi: `catalog_discovery.py` importa il riferimento ufficiale Xetra; `scan_runner.py` pianifica batch con budget e rotazione, metadati ampliati cifrati; `docs/catalog-status.json` contiene solo aggregati e `docs/app.js` espone ricerca e conteggi. Nessun dato, secret o workflow PRE-PUMP riutilizzato.
+
+### ETF 0.4.1
+Recupero Yahoo `repair=True` integrato solo quando la raccolta originale non supera i filtri. Provenienza `repaired` separata e mai promossa via merge incrementale, diagnostica e collaudo locale su fonti ufficiali. Dipendenze testate yfinance 1.9.0. Nessuna modifica o raccolta PRE-PUMP.

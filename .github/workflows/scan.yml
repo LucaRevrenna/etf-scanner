@@ -24,6 +24,7 @@ jobs:
     outputs:
       valid: ${{ steps.quality.outputs.valid }}
       total: ${{ steps.quality.outputs.total }}
+      recovered: ${{ steps.quality.outputs.recovered }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,9 +47,10 @@ jobs:
           with open("docs/market.json") as f: data=json.load(f)
           attempts=data["attempts"]
           valid=sum(x["status"]=="ok" for x in attempts)
+          recovered=sum(x["status"]=="repaired" for x in attempts)
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
-              print(f"valid={valid}\ntotal={len(attempts)}",file=out)
-          print(f"Verified instruments: {valid}/{len(attempts)}")
+              print(f"valid={valid}\ntotal={len(attempts)}\nrecovered={recovered}",file=out)
+          print(f"Original valid: {valid}/{len(attempts)}; recovered, research only: {recovered}")
           PYCODE
       - name: Commit only diagnostics and encrypted market snapshot
         run: |
@@ -89,9 +91,10 @@ jobs:
         env:
           VALID: ${{ needs.scan.outputs.valid }}
           TOTAL: ${{ needs.scan.outputs.total }}
+          RECOVERED: ${{ needs.scan.outputs.recovered }}
         run: |
-          echo "Valid ETF: $VALID/$TOTAL"
+          echo "Original valid: $VALID/$TOTAL; recovered, research only: $RECOVERED"
           if [ "$VALID" -eq 0 ]; then
-            echo "::error::Zero ETF con dati verificati. La diagnostica è salvata, nessun segnale attivo."
+            echo "::error::Zero ETF originali idonei. Recuperati: $RECOVERED (solo ricerca); diagnostica salvata, nessun segnale attivo."
             exit 1
           fi

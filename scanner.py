@@ -171,10 +171,74 @@ def merge_validated_history(prior, newer):
     # Replace overlap with the latest validated source, preserving older dates only.
     return pd.concat([old[old.index<fresh.index[0]],fresh]).sort_index()
 
+def validated_series(df,cal,expected):
+    """Return a validated trailing series and its exact closed-session status."""
+    if df is None or df.empty:raise ValueError('Nessuna seduta valida conclusa')
+    last=cal.date_to_session(df.index[-1].date(),direction='none')
+    stale=last.date()!=expected.date()
+    accepted,quality=usable_history(df,cal,last if stale else expected)
+    return accepted,quality,last,stale
+
+
+def repair_provenance(raw,repaired,accepted,expected):
+    """Compare values privately; expose counts, not prices. Some Yahoo adjustments are
+    not marked Repaired? by yfinance, so record changed/unavailable fields separately."""
+    fields=('Open','Close','Adj Close','High','Low','Volume')
+    accepted_days={d.date() for d in accepted.index}
+    before={d.date():r for d,r in raw.iterrows()} if raw is not None else {}
+    marked=changed=0;counts={k:0 for k in fields};latest=[];last_marked=False
+    def value(r,k):
+        try:return float(r[k])
+        except (ValueError,TypeError,KeyError):return float('nan')
+    for stamp,r in repaired.iterrows():
+        day=stamp.date()
+        if day not in accepted_days:continue
+        try:flag=bool(r.get('Repaired?',False)==True)
+        except (ValueError,TypeError):flag=False
+        marked+=int(flag)
+        changed_fields=[]
+        for k in fields:
+            x=value(before.get(day,{}),k);y=value(r,k)
+            if math.isfinite(y) and (not math.isfinite(x) or not math.isclose(x,y,rel_tol=1e-8,abs_tol=1e-9)):
+                counts[k]+=1;changed_fields.append(k)
+        changed+=bool(changed_fields)
+        if day==expected.date():latest=changed_fields;last_marked=bool(flag)
+    return {'repair_attempted':True,'repair_reported_rows':marked,'repair_changed_rows':changed,'repair_changed_fields_counts':counts,'repair_latest_changed_fields':latest,'repair_latest_marked':last_marked,'reference_status':'not_checked'}
+
+
+def can_increment(prior,isin,exchange,currency):
+    # Never promote repaired history to original through an incremental merge.
+    return bool(prior and prior.get('source')=='Yahoo Finance' and prior.get('data_origin')!='repaired' and 'repair' not in str(prior.get('quality',{}).get('acquisition_mode','')) and prior.get('status')!='repaired' and prior.get('isin')==isin and prior.get('exchange')==exchange and prior.get('currency')==currency)
+
+
+def collect_with_repair(raw_clean,raw_full,cal,expected,fetch_repaired,clean_repaired):
+    """Raw preferred; repair only after missing recent bar or rejected history.
+    Returns validated series, origin, metadata and separate operational status.
+    Never treats a reconstruction as independently confirmed market data."""
+    raw_result=None;raw_error=None
+    try:raw_result=validated_series(raw_clean,cal,expected)
+    except (ValueError,KeyError,TypeError,IndexError) as exc:raw_error=exc
+    if raw_result is not None and not raw_result[3]:
+        return raw_result,'original',{'repair_attempted':False,'reference_status':'not_checked'},[]
+    try:
+        frame=fetch_repaired()
+        valid,rejected=clean_repaired(frame)
+        repaired_result=validated_series(valid,cal,expected)
+        if not repaired_result[3] or raw_result is None:
+            return repaired_result,'repaired',repair_provenance(raw_full,frame,repaired_result[0],expected),rejected
+    except (ValueError,ProviderError,KeyError,IndexError,TypeError) as exc:
+        repair_error=type(exc).__name__
+    else:repair_error='expected_session_missing'
+    if raw_result is not None:return raw_result,'original',{'repair_attempted':True,'repair_error':repair_error,'reference_status':'not_checked'},[]
+    raise ValueError(f'Storico non utilizzabile; recupero repair fallito ({repair_error}): {str(raw_error)[:110]}')
+
+
 def collect(symbol,category,now,prior=None,expected_isin=None):
     import pandas as pd
     import exchange_calendars as xc
     import yfinance as yf
+    # Keep errors visible to circuit breaker (yfinance 1.9).
+    yf.config.debug.hide_exceptions=False
     ticker=yf.Ticker(symbol)
     info=request("metadata",ticker.get_info)
     quote_type=info.get("quoteType")
@@ -196,21 +260,23 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
     cal=xc.get_calendar(CALENDARS[exchange])
     expected=cal.date_to_session(now.tz_convert(cal.tz).date(),direction="previous")
     if cal.session_close(expected)>now: expected=cal.previous_session(expected)
-    def history(period=None, bounded=False):
-        opts=dict(interval='1d',auto_adjust=False,actions=True,timeout=18)
-        if bounded:
+    def history(period=None, bounded=False, repair=False):
+        opts=dict(interval='1d',auto_adjust=False,actions=True,timeout=18,repair=repair,keepna=True)
+        if repair:
+            opts.update(start=str((expected-pd.Timedelta(days=365*2)).date()),end=str((expected+pd.Timedelta(days=1)).date()))
+        elif bounded:
             opts.update(start=str((expected-pd.Timedelta(days=60)).date()),end=str((expected+pd.Timedelta(days=1)).date()))
         else: opts['period']=period
-        return request('history',lambda:ticker.history(**opts))
+        return request('history_repair' if repair else 'history',lambda:ticker.history(**opts))
     def clean(frame,label):
         diagnostics.append({'method':label,'rows':len(frame),'missing_latest_fields':bar_fields_missing(frame)})
         print('ETF_FEED',json.dumps({'symbol':symbol,**diagnostics[-1]}),flush=True)
         validated,rejected=clean_price_bars(frame)
         return validated[[d.date()<=expected.date() for d in validated.index]].copy(),rejected
     def has_latest(frame):return not frame.empty and frame.index[-1].date()==expected.date()
-    diagnostics=[];rejected=[];df=None;mode='full'
+    diagnostics=[];rejected=[];df=None;raw_full=None;mode='full'
     # Small incremental request first; never mix different listings, currencies or revised adjusted series.
-    if prior and prior.get('source')=='Yahoo Finance' and prior.get('isin')==isin and prior.get('exchange')==exchange and prior.get('currency')==currency:
+    if can_increment(prior,isin,exchange,currency):
         try:
             tail,rej=clean(history(bounded=True),'incrementale-date');rejected.extend(rej)
             if has_latest(tail):
@@ -219,7 +285,11 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
                     df,_=check_coverage(combined,cal,expected);mode='incremental'
         except (ValueError,ProviderError,KeyError,IndexError,TypeError):df=None
     if df is None:
-        df,rej=clean(history('2y' if symbol.endswith('.DE') else '10y'),'storico-Xetra-2y' if symbol.endswith('.DE') else 'storico-10y');rejected.extend(rej)
+        try:
+            raw_full=history('2y' if symbol.endswith('.DE') else '10y');df,rej=clean(raw_full,'storico-Xetra-2y' if symbol.endswith('.DE') else 'storico-10y');rejected.extend(rej)
+        except ProviderError as exc:
+            if any(code in str(exc) for code in ('401','403','429','sospeso')):raise
+            df=pd.DataFrame()
         if not has_latest(df):
             # Different date-bounded request; not an independent provider. Never infer a missing close.
             try:
@@ -230,14 +300,18 @@ def collect(symbol,category,now,prior=None,expected_isin=None):
                     merged=merge_validated_history(baseline,short)
                     if merged is not None:df=merged;mode='full+bounded'
             except (ValueError,ProviderError,KeyError,IndexError,TypeError):pass
-    if df.empty: raise ValueError('Nessuna seduta valida conclusa')
-    last_valid=cal.date_to_session(df.index[-1].date(),direction='none')
-    stale=last_valid.date()!=expected.date()
-    df,quality=usable_history(df,cal,last_valid if stale else expected)
-    quality.update(latest_expected_session=str(expected.date()),latest_available_session=str(last_valid.date()),rejected_price_bars=len(rejected),recent_rejected_dates=[d for d,reason in rejected[-10:]],acquisition_mode=mode,requests=diagnostics)
+    def fetch_repaired():
+        # Repair can correct currency errors, so require a separately checked quote currency.
+        frame=history(repair=True)
+        if ticker.history_metadata.get('currency')!='EUR':raise ValueError('Valuta serie riparata non confermata EUR')
+        return frame
+    series,origin,provenance,repair_rejected=collect_with_repair(df,raw_full,cal,expected,fetch_repaired,lambda frame:clean(frame,'repair-2y'))
+    df,quality,last_valid,stale=series
+    if origin=='repaired':mode='repair-2y'
+    quality.update(latest_expected_session=str(expected.date()),latest_available_session=str(last_valid.date()),rejected_price_bars=len(repair_rejected if origin=='repaired' else rejected),recent_rejected_dates=[d for d,reason in (repair_rejected if origin=='repaired' else rejected)[-10:]],acquisition_mode=mode,requests=diagnostics,**provenance)
     rows=[[stamp.date().isoformat(),*[round(float(r[k]),6) for k in ('Open','Close','Adj Close','Volume')]] for stamp,r in df.iterrows()]
     safe_num=lambda x: float(x) if isinstance(x,(int,float)) and math.isfinite(x) and x>=0 else None
-    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":'provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato',"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","status":"stale" if stale else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
+    return {"symbol":symbol,"name":str(info.get("longName") or info.get("shortName") or symbol),"category":category,"isin":isin,"identity_status":'provider+catalogo' if expected_isin==provider_isin and expected_isin else 'catalogo ETFplus/listing' if expected_isin else 'provider/non confermato',"quote_type":quote_type,"currency":currency,"exchange":exchange,"aum":safe_num(info.get('totalAssets')),"ter":safe_num(info.get('annualReportExpenseRatio')),"verified_at":now.isoformat(),"source":"Yahoo Finance","data_origin":origin,"status":"stale" if stale else "repaired" if origin=="repaired" else "ok","retail_ucits":"catalogo ETFplus, Fineco non verificato" if expected_isin else "non verificato","quality":quality,"bars":rows}
 
 def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir=ROOT/"private-data"/"archive",limit=None,selected_symbols=None,max_seconds=None):
     import pandas as pd
@@ -275,13 +349,14 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
             if expected_isin and item.get('isin')!=expected_isin:raise ValueError('ISIN non coerente con il catalogo')
             if item.get("symbol")!=symbol or not item.get("bars"): raise ValueError("Risposta incoerente")
             status=item.get("status")
-            if status not in ("ok","stale"): raise ValueError("Stato dati non valido")
+            if status not in ("ok","stale","repaired"): raise ValueError("Stato dati non valido")
             if status=="ok" or symbol not in funds or item["bars"][-1][0]>=funds[symbol]["bars"][-1][0]:
                 funds[symbol]=item
             else:
                 funds[symbol]={**funds[symbol],"status":"stale"}
             attempt={"symbol":symbol,"status":status,"quality":item.get("quality")}
             if status=="stale": attempt["reason"]="Chiusura della seduta attesa assente o non valida; storico disponibile solo per ricerca"
+            if status=="repaired": attempt["reason"]="Seduta recuperata e coerente; fonte indipendente e rettifiche non confermate. Solo ricerca."
             attempts.append(attempt)
         except (ValueError,ProviderError,KeyError,TypeError,IndexError) as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
@@ -291,7 +366,7 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
             attempts.append({"symbol":symbol,"status":"error","reason":type(exc).__name__})
     result={"schema":1,"project":"etf-scanner","updated_at":now.isoformat(),"benchmark":benchmark,"requested_symbols":universe,"funds":[funds[s] for s in universe if s in funds],"attempts":attempts,"last_attempt":{s:last_attempt[s] for s in universe if s in last_attempt},"catalog":list(catalog.values())}
     save_snapshot(result,path,archive_dir)
-    print(f"ETF: {sum(a['status']=='ok' for a in attempts)}/{len(attempts)} dati aggiornati")
+    print(f"ETF: {sum(a['status']=='ok' for a in attempts)}/{len(attempts)} dati originali aggiornati; {sum(a['status']=='repaired' for a in attempts)} recuperati da verificare")
     for a in attempts:
         if catalog.get(a["symbol"],{}).get("research_only"):continue
         f=funds.get(a["symbol"])

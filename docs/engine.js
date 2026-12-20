@@ -9,7 +9,7 @@ const valid=(x)=>typeof x==="number"&&Number.isFinite(x);
 const iso=/^\d{4}-\d{2}-\d{2}$/;
 function validBars(b){return Array.isArray(b)&&b.length>0&&b.every((r,i)=>Array.isArray(r)&&r.length===5&&iso.test(r[0])&&(!i||r[0]>b[i-1][0])&&r.slice(1).every(valid)&&Math.min(r[1],r[2],r[3])>0&&r[4]>=0);}
 function isRecent(fund,now=new Date()){
-  if(fund.research_only===true||fund.status!=="ok"||fund.source!=="Yahoo Finance"||fund.quote_type!=="ETF"||fund.currency!=="EUR"||!validBars(fund.bars))return false;
+  if(fund.research_only===true||fund.data_origin==="repaired"||fund.status!=="ok"||fund.source!=="Yahoo Finance"||fund.quote_type!=="ETF"||fund.currency!=="EUR"||!validBars(fund.bars))return false;
   const verified=Date.parse(fund.verified_at), last=Date.parse(fund.bars.at(-1)[0]+"T00:00:00Z");
   return Number.isFinite(verified)&&verified<=+now&&+now-verified<=4*864e5&&last<=+now&&+now-last<=5*864e5;
 }

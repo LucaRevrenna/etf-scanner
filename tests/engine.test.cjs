@@ -48,3 +48,9 @@ test('catalogo 50 ETF: 47 azionari BOOST, 3 esclusi',()=>{
  const d=require('../docs/catalog.json');assert.equal(d.universe.length,50);assert.equal(d.universe.filter(f=>f.symbol!==d.benchmark&&E.boostEligible(f.category)).length,47);
  assert(!E.boostEligible('Obbligazionario'));assert(!E.boostEligible('Da classificare'));
 });
+
+test('una serie riparata non diventa live nemmeno con stato ok errato',()=>{
+ const now=new Date('2026-12-20T12:00:00Z');
+ const fund={status:'ok',data_origin:'repaired',source:'Yahoo Finance',quote_type:'ETF',currency:'EUR',verified_at:'2026-12-20T11:00:00Z',bars:[['2026-12-18',1,1,1,1]]};
+ assert.equal(E.isRecent(fund,now),false);
+});

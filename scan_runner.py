@@ -43,7 +43,7 @@ def compare_reference(result, path):
 
 def public_diagnostics(result,private_available=False,sealed_updated_at=None,mode='probe',public_symbols=None):
     # Explicit allowlist: never include bars, prices, NAV, volume, provider payload or secrets.
-    allowed=('expected_sessions','observed_sessions','missing_sessions','missing_recent_252','missing_recent_20','longest_gap','coverage_pct','latest_expected_session','latest_available_session','rejected_price_bars','acquisition_mode')
+    allowed=('expected_sessions','observed_sessions','missing_sessions','missing_recent_252','missing_recent_20','longest_gap','coverage_pct','latest_expected_session','latest_available_session','rejected_price_bars','acquisition_mode','repair_attempted','repair_reported_rows','repair_changed_rows','repair_changed_fields_counts','repair_latest_changed_fields','repair_latest_marked','repair_error','reference_status')
     attempts=[]
     for a in result['attempts']:
         if public_symbols is not None and a['symbol'] not in public_symbols:continue
@@ -52,7 +52,7 @@ def public_diagnostics(result,private_available=False,sealed_updated_at=None,mod
         if a.get('reason'):item['reason']=str(a['reason'])[:180]
         if q:item['quality']={k:q[k] for k in allowed if k in q}
         attempts.append(item)
-    return {'schema':1,'project':'etf-scanner','data_mode':'diagnostic','collection_mode':mode,'private_available':bool(private_available),'sealed_updated_at':sealed_updated_at,'updated_at':result['updated_at'],'benchmark':result['benchmark'],'requested_symbols':{s:c for s,c in result['requested_symbols'].items() if public_symbols is None or s in public_symbols},'funds':[],'attempts':attempts,'collection_totals':{k:sum(a['status']==k for a in result['attempts']) for k in ('ok','stale','error','pending')}}
+    return {'schema':1,'project':'etf-scanner','data_mode':'diagnostic','collection_mode':mode,'private_available':bool(private_available),'sealed_updated_at':sealed_updated_at,'updated_at':result['updated_at'],'benchmark':result['benchmark'],'requested_symbols':{s:c for s,c in result['requested_symbols'].items() if public_symbols is None or s in public_symbols},'funds':[],'attempts':attempts,'collection_totals':{k:sum(a['status']==k for a in result['attempts']) for k in ('ok','repaired','stale','error','pending')}}
 
 def batch_order(cfg,prior,extra,core_symbols,research_limit=25):
     """Keep the 50 reviewed instruments in the daily run; rotate up to 25 new candidates.
@@ -65,7 +65,7 @@ def batch_order(cfg,prior,extra,core_symbols,research_limit=25):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--probe-limit',type=int,default=9);p.add_argument('--tickers',default='');p.add_argument('--reference',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--probe-limit',type=int,default=50);p.add_argument('--research-probe-limit',type=int,default=5);p.add_argument('--tickers',default='');p.add_argument('--reference',type=Path);args=p.parse_args()
     seed=validate_catalog(json.loads(CATALOG.read_text()));cfg=seed;core_symbols=[r['symbol'] for r in seed['universe']]
     key=os.environ.get('ETF_DATA_PASSPHRASE','')
     # No passphrase -> only a limited diagnostics probe; no raw snapshots published.
@@ -93,21 +93,28 @@ def main():
             extra=list(dict.fromkeys([*tickers,*[s for s in prior.get('requested_symbols',{}) if s not in {r['symbol'] for r in cfg['universe']} and s not in {r['symbol'] for r in prior.get('catalog',[]) if r.get('research_only')}]]))
             selected=batch_order(cfg,prior,extra,core_symbols,research_limit=25 if summary.get('status')=='ok' else 0)
         else:
-            # Without a secret, limit to nine Milan and two Xetra identity/price probes.
+            # Without a secret, test the reviewed catalogue and a bounded Xetra sample; no raw publication.
             research=[r for r in cfg['universe'] if r.get('research_only') and r.get('ucits_name_hint')]
-            probe=sorted(research,key=lambda r:r['symbol'])[:2] if summary.get('status')=='ok' else []
+            probe=sorted(research,key=lambda r:r['symbol'])[:max(0,min(5,args.research_probe_limit))] if summary.get('status')=='ok' else []
             cfg={**seed,'universe':[*seed['universe'],*probe]}
-            selected=[*core_symbols[:max(1,min(9,args.probe_limit))],*[r['symbol'] for r in probe]]
-        result=scan(cfg,tickers,path=path,archive_dir=tmp/'archive',limit=None,selected_symbols=selected,max_seconds=900 if key else 300)
+            selected=[*core_symbols[:max(1,min(50,args.probe_limit))],*[r['symbol'] for r in probe]]
+        result=scan(cfg,tickers,path=path,archive_dir=tmp/'archive',limit=None,selected_symbols=selected,max_seconds=900)
         result['catalog_summary']=summary
-        if args.reference:print('ETF_REFERENCE',json.dumps(compare_reference(result,args.reference)),flush=True)
+        if args.reference:
+            checks=compare_reference(result,args.reference)
+            for outcome in checks:
+                for item in [*result['funds'],*result['attempts']]:
+                    q=item.get('quality') or {}
+                    if item['symbol']==outcome['symbol'] and q.get('latest_expected_session')==outcome['date']:
+                        q['reference_status']=outcome['status'];item['quality']=q
+            print('ETF_REFERENCE',json.dumps(checks),flush=True)
         private_available=SEALED.exists();sealed_updated_at=old_public.get('sealed_updated_at')
         if key:
             atomic(SEALED,json.dumps(seal(result,key),separators=(',',':')).encode());private_available=True;sealed_updated_at=result['updated_at']
         public=public_diagnostics(result,private_available,sealed_updated_at,'private' if key else 'probe',set(core_symbols))
         private_research={r['symbol'] for r in cfg['universe'] if r.get('research_only')}
-        public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in ('ok','stale','error','pending')}
+        public['research_totals']={k:sum(a['symbol'] in private_research and a['status']==k for a in result['attempts']) for k in ('ok','repaired','stale','error','pending')}
         atomic(PUBLIC,json.dumps(public,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode())
-    print('ETF_PUBLIC_DIAGNOSTICS',sum(a['status']=='ok' for a in public['attempts']),len(public['attempts']),public['collection_mode'],flush=True)
+    print('ETF_PUBLIC_DIAGNOSTICS',json.dumps(public['collection_totals']),public['collection_mode'],flush=True)
 
 if __name__=='__main__':main()
