@@ -70,7 +70,7 @@ Primo collaudo operativo 20/12/2026: 0/9 ETF accettati dal filtro di continuità
 ## Fonti e limiti
 - Yahoo Finance tramite yfinance è un feed non garantito. Validazione:
   tipologia ETF, EUR, mercato supportato, ultima seduta attesa conclusa tramite
-  calendario, almeno 220 barre e controllo della copertura in date locali: ultime 5 sedute complete, massimo 1 lacuna nelle ultime 20, massimo 5 nelle ultime 252, massimo 3 consecutive storiche e 3% di assenze complessive. Nessuna interpolazione. Errori non diventano zero
+  calendario, almeno 220 barre e controllo della copertura in date locali: ultime 5 sedute complete, massimo 1 lacuna nelle ultime 20, massimo 5 nelle ultime 252, massimo 3 consecutive e 3% di assenze nel tratto utilizzato; dopo interruzioni storiche lunghe si usa solo il tratto successivo, se sufficiente. Barre non finite o materialmente incoerenti vengono escluse e conteggiate; tolleranza 0,01% solo per minimi errori di arrotondamento OHLC. Nessuna interpolazione. Errori non diventano zero
   score; il dato precedente viene conservato e marcato stale.
 - Non sono ancora verificati: idoneità UCITS/PRIIPs, effettiva negoziabilità
   Fineco, TER/AUM con documenti ufficiali, spread, flussi, valute non EUR,

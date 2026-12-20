@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from scanner import check_coverage
+from scanner import check_coverage,clean_price_bars
 
 class FakeCalendar:
     def __init__(self,dates): self.dates=dates
@@ -28,9 +28,22 @@ class TestCoverage(unittest.TestCase):
     def test_recent_missing_rejected(self):
         with self.assertRaisesRegex(ValueError,"Copertura insufficiente"):
             check_coverage(self.df.drop(self.df.index[-3]),self.cal,self.latest)
-    def test_long_gap_rejected(self):
-        with self.assertRaisesRegex(ValueError,"Copertura insufficiente"):
-            check_coverage(self.df.drop(self.df.index[100:105]),self.cal,self.latest)
+    def test_old_long_gap_shortens_actual_history(self):
+        data,q=check_coverage(self.df.drop(self.df.index[100:105]),self.cal,self.latest)
+        self.assertEqual(len(data),595)
+        self.assertTrue(q["truncated_for_gap"])
+        self.assertEqual(q["usable_start"],str(self.days[105].date()))
+    def test_recent_long_gap_leaves_insufficient_history(self):
+        with self.assertRaisesRegex(ValueError,"tratto dopo interruzione lunga"):
+            check_coverage(self.df.drop(self.df.index[600:605]),self.cal,self.latest)
+    def test_valid_price_rows_rounding_and_invalid_values(self):
+        frame=pd.DataFrame({"Open":[100,100,100,100],"Close":[100,100,100,100],
+          "Adj Close":[100,100,float("nan"),100],"High":[100,99.99999,100,90],
+          "Low":[100,100.00001,100,90],"Volume":[1,1,1,1]},index=self.days[:4])
+        data,rejected=clean_price_bars(frame)
+        self.assertEqual(len(data),2)
+        self.assertEqual(len(rejected),2)
+        self.assertEqual(data.iloc[-1].High,99.99999)
     def test_many_missing_rejected(self):
         with self.assertRaisesRegex(ValueError,"Copertura insufficiente"):
             check_coverage(self.df.drop(self.df.index[500:600:10]),self.cal,self.latest)

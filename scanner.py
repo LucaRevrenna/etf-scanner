@@ -37,6 +37,30 @@ def save_snapshot(data,path=MARKET,archive_dir=ROOT/"archive"):
         if not dest.exists(): atomic(dest,gzip.compress(prev,mtime=0))
     atomic(path,raw)
 
+def clean_price_bars(df):
+    """Reject malformed OHLCV; tolerate only tiny floating-point/tick rounding."""
+    valid=[]; rejected=[]
+    for stamp,r in df.iterrows():
+        try:
+            o,c,a,h,l,v=[float(r[k]) for k in ("Open","Close","Adj Close","High","Low","Volume")]
+            reason=None
+            if not all(math.isfinite(x) for x in (o,c,a,h,l,v)): reason="non-finito"
+            elif min(o,c,a,h,l)<=0 or v<0: reason="non-positivo"
+            else:
+                tolerance=max(1e-6,max(o,c)*0.0001)
+                if l>min(o,c)+tolerance or h<max(o,c)-tolerance or l>h+tolerance:
+                    reason="incoerenza-OHLC"
+            if reason:
+                rejected.append((str(stamp.date()),reason))
+                valid.append(False)
+            else: valid.append(True)
+        except (ValueError,TypeError,KeyError):
+            rejected.append((str(stamp.date()),"campo-assente"))
+            valid.append(False)
+    if rejected:
+        print("Barre escluse",len(rejected),"su",len(df),"; ultime",rejected[-6:],flush=True)
+    return df[valid].copy(),rejected
+
 def check_coverage(df,cal,expected):
     """Compare local session labels, not Timestamp timezone/dtype; never fill gaps."""
     expected_day=expected.date()
@@ -52,6 +76,23 @@ def check_coverage(df,cal,expected):
     session_set=set(sessions); observed=set(days)
     if len(sessions)<220: raise ValueError("Calendario storico insufficiente")
     extra=sorted(observed-session_set)
+    # Retain only the trailing, usable history after a material historical gap.
+    # This never adds missing rows, and makes a shortened backtest range explicit.
+    original_start=days[0]
+    cut=None; run=0
+    for d in sessions:
+        if d not in observed:
+            run+=1
+        else:
+            if run>3: cut=d
+            run=0
+    if cut is not None:
+        df=df[[d>=cut for d in days]].copy()
+        days=[d for d in days if d>=cut]
+        if len(days)<220: raise ValueError("Ultimo tratto dopo interruzione lunga insufficiente: "+str(cut))
+        sessions=[d for d in sessions if d>=cut]
+        session_set=set(sessions); observed=set(days)
+        extra=sorted(observed-session_set)
     missing=[d for d in sessions if d not in observed]
     recent=sessions[-252:]
     missing_recent=[d for d in recent if d not in observed]
@@ -76,7 +117,8 @@ def check_coverage(df,cal,expected):
              "missing_recent_20":len(missing_20),"longest_gap":longest,
              "coverage_pct":round(100*len(observed&session_set)/len(sessions),2),
              "calendar_extra_sessions":len(extra),"recent_missing_dates":[str(d) for d in missing_recent],
-             "expected_date":str(expected_day)}
+             "expected_date":str(expected_day),"original_start":str(original_start),
+             "usable_start":str(days[0]),"truncated_for_gap":cut is not None}
     print("Copertura",summary,"date extra",len(extra),flush=True)
     return df,quality
 
@@ -97,13 +139,13 @@ def collect(symbol,category,now):
     if cal.session_close(expected)>now: expected=cal.previous_session(expected)
     # Raw transaction prices and dividend/split adjusted analytical series.
     df=request("history",lambda:ticker.history(period="10y",interval="1d",auto_adjust=False,actions=True,timeout=18))
+    df,rejected=clean_price_bars(df)
     df,quality=check_coverage(df,cal,expected)
+    quality["rejected_price_bars"]=len(rejected)
+    quality["recent_rejected_dates"]=[d for d,reason in rejected[-10:]]
     rows=[]
     for stamp,r in df.iterrows():
-        vals=[float(r[k]) for k in ("Open","Close","Adj Close","High","Low","Volume")]
-        o,c,a,h,l,v=vals
-        if not all(math.isfinite(x) for x in vals) or min(o,c,a,h,l)<=0 or v<0 or l>min(o,c) or h<max(o,c):
-            raise ValueError("Barra OHLCV anomala")
+        o,c,a,v=[float(r[k]) for k in ("Open","Close","Adj Close","Volume")]
         rows.append([stamp.date().isoformat(),round(o,6),round(c,6),round(a,6),round(v)])
     isin=info.get("isin") or ""
     if not valid_isin(isin):
