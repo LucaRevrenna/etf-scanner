@@ -8,7 +8,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: [scanner.py, scan_runner.py, catalog_discovery.py, config/universe.json, .github/workflows/scan.yml]
+    paths: [scanner.py, scan_runner.py, catalog_discovery.py, paper_runner.py, docs/virtual.js, docs/engine.js, config/virtual-boost.json, config/universe.json, .github/workflows/scan.yml]
   schedule:
     # Historical downloads may continue on non-trading days. Four spaced runs,
     # serialized by the existing concurrency guard; no parallel provider requests.
@@ -35,7 +35,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: python -m unittest discover -s tests
+      - run: node --test tests/virtual.test.cjs
       - name: Fetch closed sessions
         env:
           ADDITIONAL: ${{ inputs.tickers }}

@@ -60,3 +60,6 @@ Identità Xetra risolta tramite riferimento ufficiale univoco e fresco, controll
 
 ### ETF 0.4.4
 Quattro finestre giornaliere serializzate indipendenti da PRE-PUMP; diagnostica aggregata della lunghezza e qualità storici per blocco, conteggio archivio distinto dai download e checkpoint preservato.
+
+### ETF 0.5.0
+Nuovo paper trading BOOST indipendente: riutilizza il ranking ETF già testato, non il ledger o i dati PRE-PUMP. Motore condiviso tra GitHub Actions e demo sintetica; registro privato cifrato, capitale e operazioni simulati.

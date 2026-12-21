@@ -1,4 +1,4 @@
-# ETF SCANNER 0.4.4 – Catalogo, raccolta privata, BOOST e PAC Optimizer
+# ETF SCANNER 0.5.0 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
 Non trasmette ordini, non accede al broker, non contiene credenziali, segreti,
@@ -42,6 +42,15 @@ topic ntfy, posizioni o storico dell'altro progetto.
 - Workflow di acquisizione giornaliera opzionale e GitHub Pages opzionale.
 - Import CSV locale per backtest, non autorizza segnali operativi.
 - Simulazione demo con strumenti sintetici evidenziati e stato locale separato.
+
+## Novità 0.5.0 — Portafoglio virtuale BOOST
+
+- Nuova sezione nella stessa applicazione, separata da portafoglio personale, PAC e backtest. Il simulatore registra capitale iniziale, liquidità, posizioni, ordini pendenti, acquisti/vendite/annullamenti, commissioni, utili realizzati e non realizzati, percentuale di operazioni in utile e curva del capitale. Esportazione JSON privata. Nessun broker, ordine effettivo o trasferimento di denaro.
+- Il workflow ETF usa lo **stesso motore JS del BOOST** (`docs/engine.js` + `docs/virtual.js`, wrapper `paper_runner.py`). Il portafoglio sperimentale è inizializzato con i parametri di `config/virtual-boost.json`: capitale 10.000 €, 1.000 € massimo per ETF inclusi costi, fino a 3 nuovi segnali per seduta, quote intere, commissione 0,19% (min 2,95 €, max 19 €), trailing 10%. Sono parametri di collaudo, non raccomandazioni. La configurazione cloud vale alla creazione del registro; un registro iniziato conserva i suoi parametri, senza reset impliciti. La demo permette di modificare capitale, budget, stop e numero di segnali direttamente dall'app.
+- Segnale alla chiusura solo con benchmark e copertura BOOST idonei, acquisto virtuale all'apertura della **successiva seduta prevista** (calendario della borsa). Se il dato originale di quella seduta non arriva in tempo, l'ordine è annullato quando si supera la data, non retrodatato. Un ETF/ISIN non può essere duplicato e il budget è limitato alla liquidità. I segnali non vengono ricostruiti retroattivamente dai dati reali. Lo stesso giorno ripetuto è idempotente.
+- Trailing calcolato sul massimo di chiusura osservato; alla chiusura sotto soglia si accoda la vendita virtuale alla prossima apertura, quindi gap e commissioni possono comportare una perdita superiore allo stop teorico. Rettifiche, cambio di identità, assenza di prezzi originali o revisione delle ancore prezzo bloccano la valorizzazione/simulazione, senza aggiustamenti inventati. Dividendi, imposte e slippage non modellati; rendimento nominale di prezzo al netto delle commissioni, non total return.
+- Il registro cloud viene salvato esclusivamente nel ciphertext dell'archivio privato e avanzato ad ogni GitHub scan anche ad app chiusa. Senza archivio attivo non vengono registrate operazioni reali di simulazione; il pubblico riceve solo lo stato del motore. In caso di errore del simulatore, la raccolta prezzi prosegue e il registro precedente viene conservato. Il dataset demo è sintetico e il relativo replay è interamente separato; nessun dato ricostruito, stale o candidato Xetra non classificato abilita acquisti.
+- Test deterministici per segnale/esecuzione alla seduta successiva, trailing, costi, stop su rettifiche, assenza di backfill, liquidità, deduplica e separazione demo. Nessuna modifica al PRE-PUMP.
 
 ## Novità 0.4.4 — quattro blocchi giornalieri e monitor storico
 

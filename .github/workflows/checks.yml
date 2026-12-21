@@ -11,8 +11,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs
+      - run: python -m unittest discover -s tests
+      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs

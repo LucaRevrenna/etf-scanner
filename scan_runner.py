@@ -9,6 +9,7 @@ from scanner import scan, safe_symbol, valid_isin, ROOT, save_snapshot
 from shared import atomic
 from data_vault import seal, unseal, key_for
 from catalog_discovery import import_xetra, download, write_status, STATUS
+from paper_runner import advance_paper
 
 PUBLIC=ROOT/'docs'/'market.json'
 SEALED=ROOT/'docs'/'market.sealed.json'
@@ -200,9 +201,20 @@ def main():
                         q['reference_status']=outcome['status'];item['quality']=q
             print('ETF_REFERENCE',json.dumps(checks),flush=True)
         private_available=SEALED.exists();sealed_updated_at=old_public.get('sealed_updated_at')
+        virtual_status='waiting_archive'
         if key:
+            try:
+                result['virtual_boost']=advance_paper(result,prior.get('virtual_boost'))
+                virtual_status=result['virtual_boost']['status']
+            except Exception as exc:
+                # The experimental portfolio must not interrupt market collection.
+                # Preserve the last private ledger unchanged and expose only a status.
+                if prior.get('virtual_boost') is not None:result['virtual_boost']=prior['virtual_boost']
+                virtual_status='error'
+                print('ETF_VIRTUAL_ERROR',type(exc).__name__,flush=True)
             atomic(SEALED,json.dumps(seal(result,key),separators=(',',':')).encode());private_available=True;sealed_updated_at=result['updated_at']
         public=public_diagnostics(result,private_available,sealed_updated_at,'private' if key else 'probe',set(core_symbols))
+        public['virtual_boost_status']={'state':virtual_status,'engine':'virtual-boost-v1'}
         private_research={r['symbol'] for r in cfg['universe'] if r.get('research_only')}
         planned_research=set(selected)&private_research
         public['research_totals']={k:sum(a['symbol'] in planned_research and a['status']==k for a in result['attempts']) for k in RESULT_STATES}

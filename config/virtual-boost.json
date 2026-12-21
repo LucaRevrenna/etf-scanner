@@ -1,0 +1,7 @@
+{
+  "initialCapital": 10000,
+  "orderBudget": 1000,
+  "trailingPct": 10,
+  "maxNew": 3,
+  "commission": {"rate": 0.0019, "min": 2.95, "max": 19}
+}

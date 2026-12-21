@@ -5,9 +5,10 @@ const vm=require("node:vm");
 const fs=require("node:fs");
 const path=require("node:path");
 const ETF=require("../docs/engine.js");
+const ETFVirtual=require("../docs/virtual.js");
 const elements=new Map(),storage=new Map();
 const el=s=>{if(!elements.has(s))elements.set(s,{innerHTML:"",textContent:"",className:"",hidden:false,classList:{toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){}});return elements.get(s)};
-const ctx=vm.createContext({ETF,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,console,
+const ctx=vm.createContext({ETF,ETFVirtual,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,console,
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
  document:{querySelector:el,querySelectorAll:()=>[],body:el("body"),addEventListener(){}},
  window:{addEventListener(){},scrollTo(){}},navigator:{},location:{protocol:"http:"},
@@ -15,7 +16,7 @@ const ctx=vm.createContext({ETF,Intl,Date,JSON,Number,Math,URL,setTimeout,clearT
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../docs/app.js"),"utf8"),ctx);
 test("tutte le schermate generano HTML in condizioni reali e demo",async()=>{
  await new Promise(r=>setImmediate(r));
- const tabs=["pac","scanner","portfolio","market","backtest","history","alerts","settings"];
+ const tabs=["pac","scanner","virtual","portfolio","market","backtest","history","alerts","settings"];
  for(const tab of tabs){vm.runInContext("changeTab("+JSON.stringify(tab)+")",ctx);assert(el("#view").innerHTML.includes("<h1>"));}
  vm.runInContext("showDemo()",ctx);
  for(const tab of tabs){vm.runInContext("changeTab("+JSON.stringify(tab)+")",ctx);assert(el("#view").innerHTML.includes("<h1>"));}
@@ -28,4 +29,12 @@ test("scansione del 20 dicembre: solo storico, nessuna classifica e rotazione so
  vm.runInContext(`demoMode=false; market={benchmark:"SWDA.MI",requested_symbols:{"SWDA.MI":"Azionario globale","AGGH.MI":"Obbligazionario","XEON.MI":"Monetario","VUAA.MI":"USA","XNAS.MI":"Tecnologia / Nasdaq","EIMI.MI":"Emergenti","URNU.MI":"Energia / uranio","JEDI.MI":"Spazio","XDWF.MI":"Finanziari"},attempts:[],funds:[]}; const staleFixture=ETF.demo().funds[0].bars; for(const [symbol,category] of Object.entries(market.requested_symbols)){const stored=["SWDA.MI","AGGH.MI","XEON.MI"].includes(symbol);market.attempts.push({symbol,status:stored?"stale":"error"});if(stored)market.funds.push({symbol,category,source:"Yahoo Finance",status:"stale",bars:staleFixture});} rebuild();changeTab('scanner')`,ctx);
  const html=el("#view").innerHTML;assert(html.includes("Classifica BOOST sospesa"));assert(html.includes("0/6 ETF BOOST confrontabili"));assert(!html.includes('class="fund-card"'));assert(html.includes("Solo storico"));assert(html.includes("AGGH.MI"));assert(html.includes("XEON.MI"));
  vm.runInContext("changeTab('market')",ctx);assert(el("#view").innerHTML.includes("Rotazione sospesa"));
+});
+
+test("virtuale reale in attesa, demo separata e configurabile",()=>{
+ vm.runInContext("demoMode=false;vaultPassphrase='';publicMarket={private_available:false};changeTab('virtual')",ctx);
+ assert(el("#view").innerHTML.includes("In attesa dell’archivio privato"));assert(!el("#view").innerHTML.includes("DEMO-"));
+ vm.runInContext("showDemo();changeTab('virtual')",ctx);
+ const html=el("#view").innerHTML;assert(html.includes("Storico operazioni"));assert(html.includes("virtual-demo-form"));assert(html.includes("DEMO-"));
+ vm.runInContext("showDemo();changeTab('virtual')",ctx);assert(!el("#view").innerHTML.includes("DEMO-"));
 });

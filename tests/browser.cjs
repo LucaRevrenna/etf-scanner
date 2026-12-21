@@ -14,6 +14,12 @@ const {chromium}=require("playwright");const assert=require("node:assert/strict"
  await page.getByRole("button",{name:"BOOST Scanner",exact:true}).first().click();await page.getByText("Universo BOOST",{exact:true}).waitFor();
  await page.getByText(/Universo e qualità dati/).click();await page.getByRole("button",{name:"Storico / analisi",exact:true}).first().click();await page.getByText("Componenti del PAC Score").waitFor();
  await page.getByRole("button",{name:"Chiudi",exact:true}).click();
+ await page.locator('nav [data-view="virtual"]').click();await page.getByRole("heading",{name:"Portafoglio virtuale BOOST",exact:true}).waitFor();await page.getByRole("heading",{name:"Posizioni aperte",exact:true}).waitFor();
+ await page.locator("#virtual-capital").fill("20000");await page.getByRole("button",{name:"Ricalcola demo",exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector("#virtual-capital")?.value==="20000");await page.screenshot({path:"/tmp/etf-virtual-desktop.png",fullPage:true});
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:"/tmp/etf-virtual-mobile.png",fullPage:true});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.setViewportSize({width:1380,height:950});
  await page.getByRole("button",{name:"Market Intelligence"}).click();await page.getByText("Rotazione per categoria").waitFor();
  await page.getByRole("button",{name:"Backtest e strategie"}).click();await page.getByRole("button",{name:"Esegui backtest"}).click();
  await page.getByText("Portafogli virtuali · confronto storico").waitFor({timeout:15000});
