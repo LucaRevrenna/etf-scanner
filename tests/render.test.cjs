@@ -38,3 +38,11 @@ test("virtuale reale in attesa, demo separata e configurabile",()=>{
  const html=el("#view").innerHTML;assert(html.includes("Storico operazioni"));assert(html.includes("virtual-demo-form"));assert(html.includes("DEMO-"));
  vm.runInContext("showDemo();changeTab('virtual')",ctx);assert(!el("#view").innerHTML.includes("DEMO-"));
 });
+
+
+test("raccolta sospesa: banner esplicito, archivio ancora sbloccabile, nessun fondo fresco",()=>{
+ vm.runInContext(`demoMode=false;feedPolicy={state:"awaiting_authorization"};publicMarket={private_available:true};market={benchmark:"A.MI",attempts:[],funds:[{symbol:"A.MI",status:"ok",source:"Yahoo Finance",bars:ETF.demo().funds[0].bars}]};rebuild();changeTab('pac')`,ctx);
+ assert(el("#banner").innerHTML.includes("Raccolta sospesa"));
+ assert(el("#banner").innerHTML.includes("Sblocca archivio"));
+ assert.equal(vm.runInContext("Object.values(funds).some(f=>f.fresh)",ctx),false);
+});

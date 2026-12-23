@@ -63,3 +63,7 @@ Quattro finestre giornaliere serializzate indipendenti da PRE-PUMP; diagnostica 
 
 ### ETF 0.5.0
 Nuovo paper trading BOOST indipendente: riutilizza il ranking ETF già testato, non il ledger o i dati PRE-PUMP. Motore condiviso tra GitHub Actions e demo sintetica; registro privato cifrato, capitale e operazioni simulati.
+
+
+### ETF 0.5.1
+Preflight licenza/cooldown indipendente; blocchi configurabili solo dopo autorizzazione, riduzione prudenziale anche in rotazione privata, contatore dei rinvii senza perdita del checkpoint. Nessuna modifica all’archivio o a PRE-PUMP.

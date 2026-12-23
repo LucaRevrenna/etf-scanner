@@ -1,13 +1,10 @@
 name: ETF Yahoo repair comparison
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [repair_probe.py, .github/workflows/repair-probe.yml]
 permissions:
   contents: read
 concurrency:
-  group: etf-yahoo-repair-probe
+  group: etf-scanner-daily
   cancel-in-progress: false
 jobs:
   compare:
@@ -16,8 +13,11 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Check provider authorization and cooldown
+        run: python feed_policy.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt 'yfinance[repair]>=0.2.65,<2'
       - run: python repair_probe.py
+

@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "state": "awaiting_authorization",
+  "provider": "Yahoo Finance via yfinance",
+  "batch_target": 60,
+  "authorization_reference": null,
+  "reviewed_on": "2026-12-23"
+}

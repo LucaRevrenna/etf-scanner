@@ -41,6 +41,8 @@ def changed_fields(raw,fixed,expected):
     return changes
 
 def main():
+    from feed_policy import require_authorized
+    require_authorized()
     import exchange_calendars as xc
     import yfinance as yf
     cal=xc.get_calendar('XMIL');now=pd.Timestamp.now(tz='UTC')
@@ -64,3 +66,4 @@ def main():
         print('REPAIR_PROBE',json.dumps(report,ensure_ascii=False),flush=True)
 
 if __name__=='__main__':main()
+

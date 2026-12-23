@@ -6,9 +6,6 @@ on:
         description: "Ticker Yahoo aggiuntivi in EUR, separati da virgola (lista pubblica, non posizioni)"
         required: false
         default: ""
-  push:
-    branches: [main]
-    paths: [scanner.py, scan_runner.py, catalog_discovery.py, paper_runner.py, docs/virtual.js, docs/engine.js, config/virtual-boost.json, config/universe.json, .github/workflows/scan.yml]
   schedule:
     # Historical downloads may continue on non-trading days. Four spaced runs,
     # serialized by the existing concurrency guard; no parallel provider requests.
@@ -19,8 +16,23 @@ concurrency:
   group: etf-scanner-daily
   cancel-in-progress: false
 jobs:
+  preflight:
+    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_ETF_SCANS == '1')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      allowed: ${{ steps.policy.outputs.allowed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check provider authorization and cooldown
+        id: policy
+        run: python feed_policy.py --github-output
   scan:
-    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || vars.ENABLE_ETF_SCANS == '1')
+    needs: preflight
+    if: needs.preflight.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -57,6 +69,11 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
               print(f"valid={valid}\ntotal={len(attempts)}\nrecovered={recovered}",file=out)
           print(f"Original valid: {valid}/{len(attempts)}; recovered, research only: {recovered}")
+          h=data.get("research_history_stats",{})
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+              print(f"### Raccolta e archivio\n\nOriginali ETFplus: {valid}/{len(attempts)}; recuperati: {recovered} (solo ricerca).\n"
+                    f"Storici Xetra accettati nel blocco: {h.get('accepted_histories',0)}; conservati complessivamente: {h.get('stored_histories',0)}.\n"
+                    f"Archivio attivo: {h.get('archive_active',False)}.",file=summary)
           PYCODE
       - name: Commit only diagnostics and encrypted market snapshot
         run: |
@@ -104,3 +121,4 @@ jobs:
             echo "::error::Zero ETF originali idonei. Recuperati: $RECOVERED (solo ricerca); diagnostica salvata, nessun segnale attivo."
             exit 1
           fi
+

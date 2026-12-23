@@ -1,7 +1,7 @@
 """Daily, independent ETF market ingestion. Never sends orders or stores holdings."""
 import argparse, datetime as dt, gzip, hashlib, json, math, re, sys, time
 from pathlib import Path
-from shared import atomic, request, ProviderError, failures
+from shared import atomic, request, ProviderError, ProviderLimitError, failures
 
 ROOT = Path(__file__).resolve().parent
 MARKET = ROOT / "private-data" / "market.json"
@@ -227,6 +227,7 @@ def collect_with_repair(raw_clean,raw_full,cal,expected,fetch_repaired,clean_rep
         repaired_result=validated_series(valid,cal,expected)
         if not repaired_result[3] or raw_result is None:
             return repaired_result,'repaired',repair_provenance(raw_full,frame,repaired_result[0],expected),rejected
+    except ProviderLimitError:raise
     except (ValueError,ProviderError,KeyError,IndexError,TypeError) as exc:
         repair_error=type(exc).__name__
     else:repair_error='expected_session_missing'
@@ -292,6 +293,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None,catalog_entry=None
     isin=info.get("isin") or ""
     if not valid_isin(isin):
         try: isin=request("isin",ticker.get_isin)
+        except ProviderLimitError:raise
         except Exception: isin=""
     provider_isin=isin if valid_isin(isin) else None
     if expected_isin and provider_isin and expected_isin!=provider_isin: raise IdentityError('ISIN provider diverso dal catalogo ufficiale')
@@ -312,7 +314,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None,catalog_entry=None
         # Verify the actual history response, not just the requested ticker.
         # IdentityError intentionally bypasses the price-recovery fallbacks.
         if verified_xetra:
-            require_xetra_chart(symbol,ticker.get_history_metadata(repair=repair))
+            require_xetra_chart(symbol,request("chart_metadata",lambda:ticker.get_history_metadata(repair=repair)))
         return frame
     def clean(frame,label):
         diagnostics.append({'method':label,'rows':len(frame),'missing_latest_fields':bar_fields_missing(frame)})
@@ -329,6 +331,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None,catalog_entry=None
                 combined=merge_validated_history(prior.get('bars'),tail)
                 if combined is not None:
                     df,_=check_coverage(combined,cal,expected);mode='incremental'
+        except ProviderLimitError:raise
         except (ValueError,ProviderError,KeyError,IndexError,TypeError):df=None
     if df is None:
         try:
@@ -345,6 +348,7 @@ def collect(symbol,category,now,prior=None,expected_isin=None,catalog_entry=None
                     baseline=[[str(d.date()),*[float(row[c]) for c in cols]] for d,row in df.iterrows()]
                     merged=merge_validated_history(baseline,short)
                     if merged is not None:df=merged;mode='full+bounded'
+            except ProviderLimitError:raise
             except (ValueError,ProviderError,KeyError,IndexError,TypeError):pass
     def fetch_repaired():
         # Repair can correct currency errors, so require a separately checked quote currency.
@@ -386,6 +390,7 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
         if failures.get('global',(0,0))[1]>time.time() and collector is collect:
             if symbol in funds:funds[symbol]={**funds[symbol],'status':'stale'}
             attempts.append({'symbol':symbol,'status':'pending','reason':'Fornitore sospeso; tentativo rinviato'});continue
+        previous_attempt=last_attempt.get(symbol)
         last_attempt[symbol]=now.isoformat()
         try:
             expected_isin=catalog.get(symbol,{}).get('isin')
@@ -404,6 +409,11 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
             if status=="stale": attempt["reason"]="Chiusura della seduta attesa assente o non valida; storico disponibile solo per ricerca"
             if status=="repaired": attempt["reason"]="Seduta recuperata e coerente; fonte indipendente e rettifiche non confermate. Solo ricerca."
             attempts.append(attempt)
+        except ProviderLimitError as exc:
+            if previous_attempt is None:last_attempt.pop(symbol,None)
+            else:last_attempt[symbol]=previous_attempt
+            if symbol in funds:funds[symbol]={**funds[symbol],'status':'stale'}
+            attempts.append({'symbol':symbol,'status':'pending','reason':str(exc)[:180]})
         except (ValueError,IdentityError,ProviderError,KeyError,TypeError,IndexError) as exc:
             if symbol in funds: funds[symbol]={**funds[symbol],"status":"stale"}
             attempts.append({"symbol":symbol,"status":"error","reason":str(exc)[:180]})
@@ -422,6 +432,8 @@ def scan(config,additional=(),collector=collect,now=None,path=MARKET,archive_dir
     return result
 
 def main():
+    from feed_policy import require_authorized
+    require_authorized()
     parser=argparse.ArgumentParser()
     parser.add_argument("--config",default=str(ROOT/"config"/"universe.json"))
     parser.add_argument("--tickers",default="")
@@ -433,3 +445,4 @@ def main():
     scan(cfg,tickers,limit=args.limit)
 
 if __name__=="__main__": main()
+

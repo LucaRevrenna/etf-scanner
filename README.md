@@ -1,3 +1,11 @@
+## Aggiornamento 23/12/2026 — controllo licenza, affidabilità e carico
+
+- La raccolta Yahoo via yfinance è **sospesa in attesa di autorizzazione documentata** per accesso automatizzato, volume e conservazione persistente (anche cifrata). La documentazione di yfinance descrive il progetto come non ufficiale, di ricerca e con uso dati soggetto alle condizioni Yahoo; non garantisce un tetto di richieste. Consultare https://ranaroussi.github.io/yfinance/index.html e https://legal.yahoo.com/xw/en/yahoo/terms/otos/index.html . La cifratura non conferisce diritti di utilizzo.
+- L'archivio già salvato, il checkpoint, il secret e la demo non vengono cancellati o ricreati. Nessun nuovo segnale durante la sospensione. Valutare i diritti anche per i dati già conservati prima di ulteriori usi. Nessun abbonamento attivato.
+- Preflight unico in `feed_policy.py` / `docs/feed-policy.json`: quattro finestre pianificate restano (00:15, 06:15, 12:15, 20:15 UTC); il job di raccolta si avvia solo con stato autorizzato e fuori da cooldown. Nessun run di mercato su push. I test e il deploy statico restano indipendenti. La prova repair non parte automaticamente su push.
+- Con una fonte effettivamente autorizzata per uso, volume e archiviazione, revisione del riferimento di autorizzazione non sensibile e target: 60, poi eventualmente 90 e 120 soltanto dopo collaudo con limiti documentati, senza richieste parallele. Il target non è un limite ufficiale. Entrambe le rotazioni riducono a 20 dopo almeno 90% di errori su almeno 20 tentativi o 10 rinvii. Su 401/403/429 interruzione, tentativi rinviati, conservazione dell'ultimo checkpoint e cooldown almeno di 24 ore (401/403) o 6 ore (429), più lungo se Retry-After lo impone. Il preflight rispetta il checkpoint di cooldown.
+- Ultima esecuzione del 23 dicembre: scan e deploy riusciti, 50 storici Xetra conservati, 0 originali ETFplus validi. Il gate qualità resta volutamente rosso; nessuna promozione dei repair. Il riepilogo Actions distingue raccolta/archivio dalla qualità operativa.
+
 # ETF SCANNER 0.5.0 – Catalogo, raccolta privata, BOOST e PAC Optimizer
 
 Unica PWA sperimentale indipendente dal PRE-PUMP SCANNER.
@@ -185,3 +193,4 @@ Vedi [REUSE.md](REUSE.md). Nessuna operazione di scrittura sul repository origin
 ### Diagnostica separata: yfinance `repair=True`
 
 Il workflow `ETF Yahoo repair comparison` confronta il metodo standard con la modalità di riparazione yfinance su cinque ETFplus, per la seduta del 18/12/2026. Installa le dipendenze opzionali di repair soltanto nel job diagnostico. Registra esclusivamente presenza dei campi, conteggi, cambiamenti dei campi e superamento dei controlli, senza pubblicare prezzi. Nessun aggiornamento dello scanner operativo: una barra ricostruita non è conferma indipendente del prezzo ufficiale. TradingView non fornisce un'API dati pubblica per questo impiego; i grafici/link eventualmente disponibili non equivalgono a una licenza di raccolta automatica.
+
