@@ -28,7 +28,8 @@ function metrics(b,i=b.length-1,benchmark=[]){
   const m20=ret(20),m60=ret(60),m120=ret(120),week=ret(5),dist200=pct(price,sma200);
   const breakout=pct(price,Math.max(...c.slice(-21,-1)));
   const relativeMap=new Map(benchmark.filter(r=>r[0]<=last[0]).map(r=>[r[0],r[3]]));
-  const prevDate=history[history.length-61][0],rel=(relativeMap.has(last[0])&&relativeMap.has(prevDate))?m60-pct(relativeMap.get(last[0]),relativeMap.get(prevDate)):null;
+  const relativeFor=(n,r)=>{const prevDate=history[history.length-1-n][0];return relativeMap.has(last[0])&&relativeMap.has(prevDate)?r-pct(relativeMap.get(last[0]),relativeMap.get(prevDate)):null;};
+  const rel=relativeFor(60,m60),relative20=relativeFor(20,m20);
   const trendPoor=dist200< -12&&m60< -12;
   const correction=clamp(-dd*4),rsiValue=clamp((65-rsi)*2.1),trend=clamp(50+dist200*4),recovery=clamp(50+week*12);
   const weights=[{label:"Correzione",weight:30,value:correction},{label:"RSI",weight:25,value:rsiValue},{label:"Trend",weight:20,value:trend},{label:"Recupero recente",weight:15,value:recovery},{label:"Volatilità",weight:10,value:clamp(100-volatility*2)}];
@@ -39,7 +40,7 @@ function metrics(b,i=b.length-1,benchmark=[]){
   const breakScore=Math.round(clamp(75+breakout*5+m20*0.7));
   const rotation=rel===null?null:Math.round(clamp(50+rel*3));
   const exit=Math.round(clamp(35-dist200*2-m60*1.5-week*3));
-  return {date:last[0],price:last[2],adj:price,rsi,dd,week,m20,m60,m120,volatility,rvol:vol>0?last[4]/vol:null,sma20,sma50,sma200,dist200,relative:rel,breakout,pac,momentum,reversal,breakScore,rotation,exit,trendPoor,weights,count:history.length};
+  return {date:last[0],price:last[2],adj:price,rsi,dd,week,m20,m60,m120,volatility,rvol:vol>0?last[4]/vol:null,sma20,sma50,sma200,dist200,relative:rel,relative20,breakout,pac,momentum,reversal,breakScore,rotation,exit,trendPoor,weights,count:history.length};
 }
 // Only explicitly classified equity exposures qualify. Global core is benchmark/PAC;
 // unclassified imported or additional instruments are not automatically promoted.
@@ -70,6 +71,31 @@ function boostScreen(bySymbol,snapshot,{demo=false}={}){
   const candidates=ready?comparable.filter(f=>f.qualifies).sort((a,b)=>b.boostScore-a.boostScore||a.symbol.localeCompare(b.symbol)):[];
   const diagnostics=entries.map(([symbol,category])=>({symbol,category,eligible:symbol!==benchmark&&boostEligible(category),status:attemptMap.get(symbol)?.status||"non verificato",reason:attemptMap.get(symbol)?.reason||"",comparable:comparable.some(f=>f.symbol===symbol)})).sort((a,b)=>a.symbol.localeCompare(b.symbol));
   return {total,count:comparable.length,coverage,ready,date,validBenchmark,candidates,comparable:ready?comparable:[],diagnostics};
+}
+// Experimental presentation-only shortlist. Preserve established BOOST/paper rules.
+// Rank classified exposures first using matched-date EUR adjusted returns.
+// An exposure with incomplete relative data is not ranked on a biased subset.
+function sectorShortlist(screen){
+  if(!screen.ready)return {groups:[],candidates:[]};
+  const buckets=new Map();
+  for(const f of screen.comparable){if(!buckets.has(f.category))buckets.set(f.category,[]);buckets.get(f.category).push(f);}
+  const groups=[];
+  for(const [category,items] of buckets){
+    if(!items.every(f=>[f.m.relative20,f.m.relative,f.m.m20,f.m.m60].every(Number.isFinite)))continue;
+    const relative20=average(items.map(f=>f.m.relative20)),relative60=average(items.map(f=>f.m.relative));
+    const m20=average(items.map(f=>f.m.m20)),m60=average(items.map(f=>f.m.m60));
+    // 60-session excess divided by 3 for comparable 20-session units.
+    if(relative20<=0||relative60<=0||m20<=0||m60<=0)continue;
+    groups.push({category,count:items.length,relative20,relative60,priority:.6*relative20+.4*relative60/3});
+  }
+  groups.sort((a,b)=>b.priority-a.priority||a.category.localeCompare(b.category));
+  const top=groups.slice(0,3),candidates=[];
+  for(const group of top){
+    const best=screen.candidates.filter(f=>f.category===group.category&&f.m.relative20>0)
+      .sort((a,b)=>b.boostScore-a.boostScore||b.m.relative20-a.m.relative20||a.symbol.localeCompare(b.symbol))[0];
+    if(best)candidates.push({...best,group});
+  }
+  return {groups:top,candidates};
 }
 function signal(m,threshold=65){
   if(!m)return {key:"missing",label:"Dati insufficienti"};
@@ -176,5 +202,5 @@ function demo(){
   return {symbol,name,category,currency:"EUR",source:"DEMO",status:"demo",bars:days,isin:null};
  })};
 }
-return {validBars,isRecent,metrics,boostScreen,boostEligible,BOOST_MIN_COUNT,BOOST_MIN_COVERAGE,BOOST_THRESHOLD,signal,fee,sharesFor,plan,backtest,STRATEGIES,demo,clamp};
+return {validBars,isRecent,metrics,boostScreen,sectorShortlist,boostEligible,BOOST_MIN_COUNT,BOOST_MIN_COVERAGE,BOOST_THRESHOLD,signal,fee,sharesFor,plan,backtest,STRATEGIES,demo,clamp};
 });

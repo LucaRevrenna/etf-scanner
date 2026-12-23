@@ -54,3 +54,32 @@ test('una serie riparata non diventa live nemmeno con stato ok errato',()=>{
  const fund={status:'ok',data_origin:'repaired',source:'Yahoo Finance',quote_type:'ETF',currency:'EUR',verified_at:'2026-12-20T11:00:00Z',bars:[['2026-12-18',1,1,1,1]]};
  assert.equal(E.isRecent(fund,now),false);
 });
+
+test("shortlist settoriale: prima categoria, massimo tre categorie e un ETF per categoria",()=>{
+ const {bySymbol,snapshot}=boostFixture();
+ for(const f of Object.values(bySymbol))f.m.relative20=5;
+ // Strong individual performer inside a weak category must not override its group.
+ bySymbol.SECTOR.m.relative20=20;
+ bySymbol.SECTOR2={...bySymbol.SECTOR,symbol:"SECTOR2",isin:"SECTOR2",m:{...bySymbol.SECTOR.m,relative20:-30}};
+ snapshot.requested_symbols.SECTOR2="Tematico";snapshot.attempts.push({symbol:"SECTOR2",status:"ok"});
+ const b=E.boostScreen(bySymbol,snapshot),r=E.sectorShortlist(b);
+ assert(b.ready);assert.equal(r.groups.length,3);assert.equal(r.candidates.length,3);
+ assert(!r.groups.some(g=>g.category==="Tematico"));
+ assert.equal(new Set(r.candidates.map(f=>f.category)).size,r.candidates.length);
+ assert(r.candidates.every(f=>f.m.relative20>0&&f.m.relative>0));
+ assert(b.candidates.some(f=>f.symbol==="SECTOR")); // established paper rule unchanged
+});
+test("shortlist disattivata se copertura o forza relativa allineata mancano",()=>{
+ const {bySymbol,snapshot}=boostFixture();
+ for(const f of Object.values(bySymbol))f.m.relative20=null;
+ const b=E.boostScreen(bySymbol,snapshot);
+ assert(b.ready);assert.equal(E.sectorShortlist(b).candidates.length,0);
+ bySymbol.WORLD.fresh=false;
+ assert.deepEqual(E.sectorShortlist(E.boostScreen(bySymbol,snapshot)),{groups:[],candidates:[]});
+});
+test("forza relativa 20 sedute: stesso intervallo del benchmark e nessun dato futuro",()=>{
+ const bars=E.demo().funds[0].bars, bench=bars.map(x=>[...x]);
+ assert.equal(E.metrics(bars,400,bench).relative20,0);
+ const noStart=bench.filter(x=>x[0]!==bars[380][0]);
+ assert.equal(E.metrics(bars,400,noStart).relative20,null);
+});

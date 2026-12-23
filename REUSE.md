@@ -67,3 +67,7 @@ Nuovo paper trading BOOST indipendente: riutilizza il ranking ETF già testato, 
 
 ### ETF 0.5.1
 Preflight licenza/cooldown indipendente; blocchi configurabili solo dopo autorizzazione, riduzione prudenziale anche in rotazione privata, contatore dei rinvii senza perdita del checkpoint. Nessuna modifica all’archivio o a PRE-PUMP.
+
+
+### ETF 0.5.2
+Interfaccia centrata sulle opportunità vs SWDA, navigazione secondaria raccolta in fondo. Shortlist di presentazione per categorie, nuove metriche relative 20 sedute allineate. Nessun riuso di dati PRE-PUMP, nessun cambio al modello paper o al gate della raccolta.

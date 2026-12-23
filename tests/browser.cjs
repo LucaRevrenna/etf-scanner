@@ -2,19 +2,19 @@ const {chromium}=require("playwright");const assert=require("node:assert/strict"
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||"/usr/bin/chromium",args:["--no-sandbox"]});const page=await browser.newPage({viewport:{width:1380,height:950}});
  const errors=[];page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
- await page.goto("http://127.0.0.1:8765/");await page.getByText("Nessuna quotazione verificata disponibile").waitFor();
+ await page.goto("http://127.0.0.1:8765/");await page.getByRole("heading",{name:"Opportunità BOOST"}).waitFor();await page.getByText("Nessuna opportunità verificata").waitFor();assert.equal(await page.locator(".topbar button, .topbar a, .sidebar").count(),0);await page.locator("#tools-menu > summary").click();await page.getByRole("button",{name:"PAC Optimizer"}).click();
  await page.getByRole("button",{name:"＋ Aggiungi ETF"}).click();
  await page.locator("#symbol").fill("SWDA.MI");await page.locator("#qty").fill("10");await page.locator("#cost").fill("100");await page.locator("#target").fill("100");
  await page.getByRole("button",{name:"Salva ETF"}).click();
  await page.getByRole("button",{name:"Il mio portafoglio"}).click();await page.getByText("SWDA.MI",{exact:true}).waitFor();
- await page.reload();await page.getByRole("button",{name:"Il mio portafoglio"}).click();await page.getByText("SWDA.MI",{exact:true}).waitFor();
+ await page.reload();await page.locator("#tools-menu > summary").click();await page.getByRole("button",{name:"Il mio portafoglio"}).click();await page.getByText("SWDA.MI",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Prova la demo"}).click();
  await page.getByRole("button",{name:"PAC Optimizer"}).click();await page.getByText("DEMO-WORLD",{exact:true}).waitFor();
  await page.screenshot({path:"/tmp/etf-pac-desktop.png",fullPage:true});
- await page.getByRole("button",{name:"BOOST Scanner",exact:true}).first().click();await page.getByText("Universo BOOST",{exact:true}).waitFor();
- await page.getByText(/Universo e qualità dati/).click();await page.getByRole("button",{name:"Storico / analisi",exact:true}).first().click();await page.getByText("Componenti del PAC Score").waitFor();
+ await page.getByRole("button",{name:"Opportunità BOOST",exact:true}).first().click();await page.getByRole("heading",{name:"Opportunità BOOST"}).waitFor();await page.getByText("Metodo e qualità dati",{exact:true}).click();
+ await page.getByText(/Universo e qualità dati/).click();await page.getByRole("button",{name:"Storico / analisi",exact:true}).first().click();await page.getByText(/Componenti del PAC Score|Candidato simulato/).first().waitFor();
  await page.getByRole("button",{name:"Chiudi",exact:true}).click();
- await page.locator('nav [data-view="virtual"]').click();await page.getByRole("heading",{name:"Portafoglio virtuale BOOST",exact:true}).waitFor();await page.getByRole("heading",{name:"Posizioni aperte",exact:true}).waitFor();
+ await page.locator("#tools-menu > summary").click();await page.locator('nav [data-view="virtual"]').click();await page.getByRole("heading",{name:"Portafoglio virtuale BOOST",exact:true}).waitFor();await page.getByRole("heading",{name:"Posizioni aperte",exact:true}).waitFor();
  await page.locator("#virtual-capital").fill("20000");await page.getByRole("button",{name:"Ricalcola demo",exact:true}).click();
  await page.waitForFunction(()=>document.querySelector("#virtual-capital")?.value==="20000");await page.screenshot({path:"/tmp/etf-virtual-desktop.png",fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:"/tmp/etf-virtual-mobile.png",fullPage:true});
