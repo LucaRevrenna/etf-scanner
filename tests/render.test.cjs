@@ -6,9 +6,10 @@ const fs=require("node:fs");
 const path=require("node:path");
 const ETF=require("../docs/engine.js");
 const ETFVirtual=require("../docs/virtual.js");
+const ETFBoost=require("../docs/boost-filters.js");
 const elements=new Map(),storage=new Map();
 const el=s=>{if(!elements.has(s))elements.set(s,{innerHTML:"",textContent:"",className:"",hidden:false,classList:{toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){}});return elements.get(s)};
-const ctx=vm.createContext({ETF,ETFVirtual,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,console,
+const ctx=vm.createContext({ETF,ETFVirtual,ETFBoost,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,console,
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
  document:{querySelector:el,querySelectorAll:()=>[],body:el("body"),addEventListener(){}},
  window:{addEventListener(){},scrollTo(){}},navigator:{},location:{protocol:"http:"},
@@ -46,4 +47,15 @@ test("raccolta sospesa: banner esplicito, archivio ancora sbloccabile, nessun fo
  assert(el("#banner").innerHTML.includes("Raccolta sospesa"));
  assert(el("#banner").innerHTML.includes("Sblocca archivio"));
  assert.equal(vm.runInContext("Object.values(funds).some(f=>f.fresh)",ctx),false);
+});
+
+test("nuova shortlist in demo, diagnostica e confronto storico dichiarati sintetici",()=>{
+ vm.runInContext("demoMode=false;showDemo();changeTab('scanner')",ctx);
+ let html=el("#view").innerHTML;
+ assert(html.includes("Score opportunità"));assert(html.includes("Accelerazione relativa"));assert(html.includes("Simulazione"));
+ assert.equal((html.match(/class="fund-card boost-card"/g)||[]).length,2);
+ vm.runInContext("boostReplay=ETFBoost.replay(ETF,ETF.demo(),{demo:true});render()",ctx);
+ html=el("#view").innerHTML;assert(html.includes("SERIE SINTETICHE"));assert(html.includes("Precedente"));assert(html.includes("Nuovo"));
+ vm.runInContext("showDemo();changeTab('scanner')",ctx);
+ assert(!el("#view").innerHTML.includes("SERIE SINTETICHE"));
 });

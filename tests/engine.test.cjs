@@ -83,3 +83,66 @@ test("forza relativa 20 sedute: stesso intervallo del benchmark e nessun dato fu
  const noStart=bench.filter(x=>x[0]!==bars[380][0]);
  assert.equal(E.metrics(bars,400,noStart).relative20,null);
 });
+
+const B=require("../docs/boost-filters.js");
+function advancedFixture(){
+ const d=E.demo(),bench=d.funds[0],bySymbol=Object.fromEntries(d.funds.map(f=>[f.symbol,{...f,fresh:true,m:E.metrics(f.bars,f.bars.length-1,bench.bars)}]));
+ return {d,bySymbol,bench:bySymbol[d.benchmark],base:E.boostScreen(bySymbol,d,{demo:true})};
+}
+test("BOOST avanzato: categorie prima, candidati unici, rischio e scambi finiti",()=>{
+ const {base,bench}=advancedFixture(),r=B.screen(base,bench,{demo:true});
+ assert(r.ready);assert(r.candidates.length>0&&r.candidates.length<=3);
+ assert.equal(new Set(r.candidates.map(x=>x.category)).size,r.candidates.length);
+ for(const x of r.candidates){assert(x.t.rel20>0&&x.t.rel60>0&&x.t.informationRatio>0&&x.t.dd60>=B.RULES.minDrawdown60);assert(x.t.volumeDays>=18&&x.t.turnover>=50000);assert.equal(x.e.missing,B.evidenceFields.length);assert(Number.isFinite(x.score));}
+ assert.deepEqual(B.screen({...base,ready:false},bench,{demo:true}).candidates,[]);
+ assert.deepEqual(B.screen(base,bench,{demo:false}).candidates,[]); // synthetic reference not real SWDA
+});
+test("filtri avanzati escludono volume insufficiente, RSI eccessivo, drawdown e benchmark disallineato",()=>{
+ const {base,bench}=advancedFixture(),symbol=B.screen(base,bench,{demo:true}).candidates[0].symbol;
+ const original=base.comparable.find(f=>f.symbol===symbol);
+ const replace=f=>({...base,comparable:base.comparable.map(x=>x.symbol===symbol?f:x)});
+ let altered={...original,bars:original.bars.map(x=>[...x.slice(0,4),0])};
+ let result=B.screen(replace(altered),bench,{demo:true});
+ assert(!result.candidates.some(x=>x.symbol===symbol));
+ assert(result.evaluations.find(x=>x.symbol===symbol).reasons.some(x=>/incomplete|scambi/.test(x)));
+ altered={...original,m:{...original.m,rsi:95}};
+ result=B.screen(replace(altered),bench,{demo:true});
+ assert(result.evaluations.find(x=>x.symbol===symbol).reasons.includes("RSI fuori intervallo"));
+ const t=B.technical(original,bench);assert(B.techReasons(original,{...t,dd60:-26}).includes("Rischio eccessivo"));
+ const incomplete={...bench,bars:bench.bars.filter(x=>x[0]!==original.bars.at(-10)[0])};
+ assert.equal(B.technical(original,incomplete),null);
+ assert(!B.screen(base,incomplete,{demo:true}).candidates.some(x=>x.symbol===symbol));
+});
+test("evidenza esterna: mancante non equivale a superata; blocchi, avvisi, date e range",()=>{
+ const date="2026-12-21",mk=(value,d=date)=>({value,date:d,source:"Documento emittente"});
+ const source={spread:mk(.8),ter:mk(1),fineco:mk("no"),flows:mk(-3),breadth:mk(30),overlap:mk(60),catalyst:mk("negative"),kid:mk("yes","2026-10-01"),aum:mk(-3),structure:mk("yes","2026-12-22")};
+ const e=B.evidenceStatus(source,date);assert(e.blocked);assert.equal(e.warnings,5);assert.equal(e.missing,3);
+ assert.equal(B.evidenceStatus({spread:mk(.8,"2026-12-20")},date).blocked,false);
+ assert.equal(B.evidenceStatus({spread:{value:.8,date,source:" "}},date).missing,B.evidenceFields.length);
+ assert.equal(B.evidenceStatus({spread:mk(.1)},date).items[0].status,"documented");
+});
+test("controllo esterno dichiarato negativo esclude solo il candidato reale e non altera il BOOST precedente",()=>{
+ const {base,bench}=advancedFixture(),target=B.screen(base,bench,{demo:true}).candidates[0];
+ const ref={...bench,symbol:"SWDA.MI",isin:"IE00B4L5Y983"};
+ const b={...base,comparable:base.comparable.map(f=>({...f,isin:f.symbol}))};
+ const evidence={[target.symbol]:{fineco:{value:"no",date:base.date,source:"Fineco, verifica manuale"}}};
+ const r=B.screen(b,ref,{evidence});
+ assert(!r.candidates.some(x=>x.symbol===target.symbol));assert(r.evaluations.find(x=>x.symbol===target.symbol).e.blocked);
+ assert(base.candidates.some(x=>x.symbol===target.symbol));
+ assert(B.screen(b,ref,{demo:true,evidence}).candidates.some(x=>x.symbol===target.symbol));
+});
+test("ampiezza proxy: una categoria con copertura inferiore all'80% non viene selezionata",()=>{
+ const {base,bench}=advancedFixture(),target=B.screen(base,bench,{demo:true}).candidates[0];
+ const diagnostics=[...base.diagnostics,{category:target.category,symbol:"MISSING",eligible:true,comparable:false}];
+ assert(!B.screen({...base,diagnostics},bench,{demo:true}).groups.some(x=>x.category===target.category));
+});
+test("portafoglio: rileva duplicati e categoria senza pretendere look-through reale",()=>{
+ const f={symbol:"A",isin:"IE01",category:"X"},ctx=B.portfolioContext(f,[{symbol:"A2",qty:4},{symbol:"B",qty:2},{symbol:"N",qty:1},{symbol:"A",qty:0}],{"A2":{isin:"IE01",category:"X"},"B":{category:"X"}},[]);
+ assert.deepEqual(ctx,{same:true,related:2,known:2,total:3});
+});
+test("replay locale separato: nessun dato sintetico in reale, finestre e costi deterministici",()=>{
+ const d=E.demo(),r=B.replay(E,d,{demo:true});
+ assert(r.dates>0);assert(r.rows.every(x=>x.old.count>=0&&x.new.count>=0));
+ assert(r.rows.some(x=>x.new.count>0));assert.deepEqual(B.replay(E,d,{demo:true}),r);
+ assert.equal(B.replay(E,d,{demo:false}).dates,0);
+});
