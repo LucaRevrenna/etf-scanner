@@ -74,3 +74,7 @@ Interfaccia centrata sulle opportunità vs SWDA, navigazione secondaria raccolta
 
 ### ETF 0.5.3
 Modulo ETFBoost separato per selezione tecnica sperimentale, controlli manuali locali con provenienza e scadenza, confronto storico dei due shortlist; non promuove automaticamente la strategia a paper trading. Nessun dato PRE-PUMP, nessuna modifica al gate della raccolta.
+
+
+## Esperimento Sparcero — qualità storica
+Il ramo `booster-v2-sparcero-probe` contiene il collaudo di sola lettura e i controlli di calendario/discontinuità in `sparcero_quality.py`. Vedi [BOOST_V2_SPARCERO.md](BOOST_V2_SPARCERO.md). Nessun cambiamento ai segnali o al feed operativo; le rettifiche e la verifica indipendente sono ancora necessarie.

@@ -18,8 +18,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install exchange calendars
+        run: pip install "exchange-calendars>=4.8,<5"
       - name: Offline tests
-        run: python -m unittest discover -s tests -p test_sparcero_probe.py
+        run: python -m unittest discover -s tests -p "test_sparcero*.py"
       - name: Live SWDA benchmark, Milan and Xetra
         env:
           SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
@@ -27,11 +32,14 @@ jobs:
           python - <<'PY'
           import datetime as dt, json, os
           from sparcero_probe import Api, ProbeError, eod_summary
+          from sparcero_quality import audit_history, expected_sessions
           try:
               api = Api(os.environ.get("SPARCERO_API_KEY"))
               cutoff = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)
               for mic, start in (("XMIL", "2025-10-10"), ("XETR", "2025-09-10")):
-                  result = eod_summary(api.request("eod", {"isin":"IE00B4L5Y983","operatingVenue":mic,"from":start,"to":str(cutoff)}),cutoff)
+                  payload = api.request("eod", {"isin":"IE00B4L5Y983","operatingVenue":mic,"from":start,"to":str(cutoff)})
+                  result = eod_summary(payload, cutoff)
+                  result["historical_quality"] = audit_history(payload, cutoff, expected_sessions(mic, start, cutoff))
                   print(json.dumps({"benchmark":"SWDA","venue":mic,**result}))
                   if not result["bars"]:
                       print("No validated bars for this venue")
@@ -41,4 +49,4 @@ jobs:
       - name: Xetra catalogue and 20-history pilot
         env:
           SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
-        run: python sparcero_probe.py --sample 20
+        run: python sparcero_probe.py --sample 20 --validate-sessions

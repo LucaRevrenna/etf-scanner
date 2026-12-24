@@ -136,7 +136,7 @@ def select_sample(isins, curated, benchmark, limit):
     return (primary[:(limit+1)//2] + secondary[:limit//2] +
             primary[(limit+1)//2:] + secondary[limit//2:])[:limit]
 
-def run(api, isins, curated, benchmark, limit=20, today=None):
+def run(api, isins, curated, benchmark, limit=20, today=None, quality_sessions=None):
     today = today or dt.datetime.now(dt.timezone.utc).date()
     cutoff = today - dt.timedelta(days=1)
     if not isins or not all(ISIN.fullmatch(x) for x in isins):
@@ -144,13 +144,16 @@ def run(api, isins, curated, benchmark, limit=20, today=None):
     isins = sorted(set(isins))
     covered = recent_coverage(api, isins)
     sample = select_sample(isins, curated, benchmark, limit)
-    bars = []
+    bars, audits = [], []
     for isin in sample:
         payload = api.request("eod", {"isin": isin, "operatingVenue": MIC, "from": START, "to": str(cutoff)})
         bars.append(eod_summary(payload, cutoff))
+        if quality_sessions is not None:
+            from sparcero_quality import audit_history
+            audits.append(audit_history(payload, cutoff, quality_sessions))
         time.sleep(0.25)
     counts = [x["bars"] for x in bars]
-    return {"provider": "Sparcero", "mic": MIC, "currency": "EUR",
+    result = {"provider": "Sparcero", "mic": MIC, "currency": "EUR",
             "mode": "read-only pilot; raw close; not operational",
             "catalogue_xetra_isins": len(isins),
             "curated_overlap_xetra": len(set(isins) & set(curated)),
@@ -167,11 +170,16 @@ def run(api, isins, curated, benchmark, limit=20, today=None):
             "latest": max((x["last"] for x in bars if x["last"]), default=None),
             "benchmark_in_xetra_catalog": benchmark in isins,
             "operational": False}
+    if quality_sessions is not None:
+        from sparcero_quality import aggregate_audits
+        result["historical_quality"] = aggregate_audits(audits)
+    return result
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog-file", type=Path, help="Local official Xetra CSV instead of fresh download")
     parser.add_argument("--sample", type=int, default=20, choices=range(1,61), metavar="1..60")
+    parser.add_argument("--validate-sessions", action="store_true", help="Audit against exchange calendar; diagnostic only")
     args = parser.parse_args()
     try:
         api = Api(os.environ.get("SPARCERO_API_KEY"))
@@ -180,8 +188,13 @@ def main():
         raw = args.catalog_file.read_bytes() if args.catalog_file else download()
         xetra, _ = import_xetra(raw, {**seed, "universe": []})
         benchmark = next(x["isin"] for x in seed["universe"] if x["symbol"] == seed["benchmark"])
+        today = dt.datetime.now(dt.timezone.utc).date()
+        sessions = None
+        if args.validate_sessions:
+            from sparcero_quality import expected_sessions
+            sessions = expected_sessions(MIC, START, today-dt.timedelta(days=1))
         result = run(api, [x["isin"] for x in xetra["universe"]],
-                     [x["isin"] for x in seed["universe"]], benchmark, args.sample)
+                     [x["isin"] for x in seed["universe"]], benchmark, args.sample, today, sessions)
         print(json.dumps(result, indent=2))
     except ProbeError as error:
         print(str(error), file=sys.stderr)

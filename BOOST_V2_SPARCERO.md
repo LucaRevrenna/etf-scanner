@@ -29,4 +29,9 @@ Soltanto ETF Scanner. PRE-PUMP, PAC Optimizer, ledger virtuale esistente, main, 
 - Sequenza: pilot fonte → archivio separato e rettifiche → regime/settori → hype e recovery → replay e calibrazione → home e simulatore → monitoraggio parallelo → rilascio dopo verifiche. La profondità di 15 mesi non permette da sola validazione su più cicli. Non sostituisce raccolta storica pluriennale.
 
 ## Stato
-Test locali del probe su risposte simulate: 5 superati. Nessun accesso reale a Sparcero, nessuna copertura accertata, nessuna scansione attiva via Sparcero. Nessun abbonamento.
+Collaudo reale del 24/12/2026, [run 51629313136](https://github.com/LucaRevrenna/etf-scanner/actions/runs/51629313136): SWDA 306 barre XMIL e 328 XETR, fino al 23/12. Catalogo Xetra 3.061 ISIN, 3.054 con quotazione recente (99,77%); 20/20 storici non vuoti, 19/20 con almeno 220 barre, nessuna barra incompleta o malformata nel campione. Questi sono controlli strutturali del provider, non un confronto indipendente né una verifica delle rettifiche. Nessuna scansione attiva via Sparcero e nessun abbonamento.
+
+## Validazione storica fase 2
+- `sparcero_quality.py`: verifica sessioni del calendario della sede (XETR/XMIL), mancanze interne, ultima sessione attesa, righe fuori calendario; assenza prima della prima osservazione non prova un problema del provider. Soglia diagnostica: 220 sedute valide; variazioni grezze di almeno 20% tra sedute consecutive e sedute a volume zero sono flag per revisione, non split/dividendi confermati. Nessuna ricostruzione delle barre mancanti. Il nuovo probe usa le medesime richieste della prova precedente, senza pubblicare serie di prezzi.
+- `calendar_pass` significa solo controlli strutturali/calendario. Confronto indipendente, eventi societari, total return, autorizzazione alla conservazione e operatività rimangono non verificati. Non usare dati per Booster/PAC prima di completare questi passaggi.
+- Test offline: `python -m unittest discover -s tests -p 'test_sparcero*.py'`. La verifica reale del nuovo calendario è demandata al workflow diagnostico sul ramo.

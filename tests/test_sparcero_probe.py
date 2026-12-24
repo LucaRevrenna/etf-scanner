@@ -44,6 +44,15 @@ class SparceroProbeTests(unittest.TestCase):
         self.assertNotIn(A,str(result))
         self.assertEqual(api.calls[0][2]["pairs"],["XETR:"+x for x in sorted([A,B,C])])
     @patch("sparcero_probe.time.sleep")
+    def test_quality_aggregate_only(self,_):
+        days=[dt.date(2026,12,22),dt.date(2026,12,23)]
+        result=run(FakeApi(),[A,B],[A,B],A,2,dt.date(2026,12,24),days)
+        q=result["historical_quality"]
+        self.assertEqual(q["sample"],2)
+        self.assertEqual(q["missing_latest"],2)
+        self.assertFalse(q["operational"])
+        self.assertNotIn(A,str(q))
+    @patch("sparcero_probe.time.sleep")
     def test_invalid_isin(self,_):
         with self.assertRaises(ProbeError):
             run(FakeApi(),["wrong"],[],A)
