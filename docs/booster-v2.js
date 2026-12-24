@@ -31,16 +31,17 @@ function spikes(b,min=10){
  return groups.map(g=>g.best).sort((a,b)=>b.end.localeCompare(a.end));
 }
 function analyze(snapshot){
- const demo=snapshot?.mode==="demo";
+ const demo=snapshot?.mode==="demo", research=snapshot?.mode==="research"&&snapshot?.provider==="Sparcero MiFID II"&&snapshot?.priceAdjustment==="unadjusted";
  // Production intentionally disabled: no real source has passed all gates.
- const blank={mode:demo?"demo":"unavailable",ready:false,date:null,market:null,sectors:[],watch:[],promising:[],recovery:[],weekly:[],spikes:[],missed:null,probability:null,reason:"Dati operativi non ancora convalidati"};
- if(!demo)return blank;
+ const blank={mode:demo?"demo":research?"research":"unavailable",ready:false,date:null,market:null,sectors:[],watch:[],promising:[],recovery:[],weekly:[],spikes:[],missed:null,probability:null,reason:"Dati operativi non ancora convalidati"};
+ if(!demo&&!research)return blank;
  const src=Array.isArray(snapshot.funds)?snapshot.funds:[],bench=src.find(f=>f.id===snapshot.benchmark);
- const bm=metrics(bench?.bars);
+ const usable=f=>!research||(f?.calendarPass===true&&f?.reviewFlag===false&&f?.bars?.slice(-61).every(b=>b[2]>0));
+ const bm=usable(bench)?metrics(bench?.bars):null;
  if(!bm)return blank;
  const seen=new Set(),rows=[];
  for(const f of src){
-  if(f===bench||!f.id||seen.has(f.id)||f.eligible!==true||typeof f.sector!=="string")continue;
+  if(!usable(f)||f===bench||!f.id||seen.has(f.id)||f.eligible!==true||typeof f.sector!=="string")continue;
   const m=metrics(f.bars);if(!m||m.date!==bm.date||f.bars.slice(-61).some((r,i)=>r[0]!==bench.bars.slice(-61)[i]?.[0]))continue;
   seen.add(f.id);
   const hype=m.r5>1&&m.acc>2&&m.aboveSma20&&!m.overextended&&m.rvol!==null&&m.rvol>=1.15;
@@ -56,7 +57,7 @@ function analyze(snapshot){
  const promising=[];const used=new Set();for(const r of ordered.filter(r=>r.hype||r.recovery)){if(!used.has(r.sector)){promising.push(r);used.add(r.sector);}if(promising.length===3)break;}
  return {...blank,ready:true,date:bm.date,market:{phase:bm.r20>0&&bm.acc>0?"Accelerazione":bm.r20<0&&bm.r5>0?"Tentativo di recupero":bm.r20<0?"Contrazione":"Trend positivo non accelerato",r5:bm.r5,r20:bm.r20,proxy:true},sectors,
  watch:ordered.filter(r=>!promising.includes(r)).slice(0,5),promising,recovery:ordered.filter(r=>r.beaten),weekly:rows.filter(r=>r.m.r5>=5).sort((a,b)=>b.m.r5-a.m.r5),
- spikes:rows.flatMap(r=>spikes(r.bars).map(s=>({id:r.id,name:r.name,...s}))).sort((a,b)=>b.end.localeCompare(a.end)),reason:"Simulazione esclusivamente tecnica"};
+ spikes:rows.flatMap(r=>spikes(r.bars).map(s=>({id:r.id,name:r.name,...s}))).sort((a,b)=>b.end.localeCompare(a.end)),reason:research?"Osservazioni di prezzo grezzo, non raccomandazioni":"Simulazione esclusivamente tecnica"};
 }
 function demo(){
  const dates=[];let d=new Date("2026-12-23T00:00:00Z");
@@ -81,5 +82,10 @@ function validateWeights(rows,catalog=[]){
  }
  return {valid:out.length>0&&Math.abs(total-100)<.005,total,rows:out,error:Math.abs(total-100)<.005?"":"Il totale deve essere 100%"};
 }
-return {metrics,spikes,analyze,demo,validateWeights};
+function publicResearch(snapshot){
+ const r=analyze(snapshot);if(r.mode!=="research")throw Error("Research only");
+ const compact=x=>{const {bars,...rest}=x;const base=bars[0][1];return {...rest,spark:bars.slice(-25).map(y=>100*y[1]/base)};};
+ return {...r,operational:false,watch:r.watch.map(compact),promising:r.promising.map(compact),weekly:r.weekly.map(compact),recovery:r.recovery.map(compact)};
+}
+return {metrics,spikes,analyze,demo,validateWeights,publicResearch};
 });
