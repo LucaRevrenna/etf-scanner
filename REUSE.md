@@ -78,3 +78,6 @@ Modulo ETFBoost separato per selezione tecnica sperimentale, controlli manuali l
 
 ## Esperimento Sparcero — qualità storica
 Il ramo `booster-v2-sparcero-probe` contiene il collaudo di sola lettura e i controlli di calendario/discontinuità in `sparcero_quality.py`. Vedi [BOOST_V2_SPARCERO.md](BOOST_V2_SPARCERO.md). Nessun cambiamento ai segnali o al feed operativo; le rettifiche e la verifica indipendente sono ancora necessarie.
+
+### Sparcero — separazione dei flussi
+Il nuovo adattatore `sparcero_feed.py` riusa il catalogo ETF fissando la sede esatta e produce serie grezze solo in memoria per ricerca. Non riusa lo schema rettificato, il ledger o l'archivio Yahoo; nessuna modifica al PRE-PUMP. Test dedicati in `tests/test_sparcero_feed.py`.
