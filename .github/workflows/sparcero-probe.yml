@@ -1,0 +1,44 @@
+name: Sparcero pilot (read-only)
+on:
+  push:
+    branches: [booster-v2-sparcero-probe]
+    paths: ['.github/workflows/sparcero-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sparcero-probe
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/booster-v2-sparcero-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: python -m unittest discover -s tests -p test_sparcero_probe.py
+      - name: Live SWDA benchmark, Milan and Xetra
+        env:
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+        run: |
+          python - <<'PY'
+          import datetime as dt, json, os
+          from sparcero_probe import Api, ProbeError, eod_summary
+          try:
+              api = Api(os.environ.get("SPARCERO_API_KEY"))
+              cutoff = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)
+              for mic, start in (("XMIL", "2025-10-10"), ("XETR", "2025-09-10")):
+                  result = eod_summary(api.request("eod", {"isin":"IE00B4L5Y983","operatingVenue":mic,"from":start,"to":str(cutoff)}),cutoff)
+                  print(json.dumps({"benchmark":"SWDA","venue":mic,**result}))
+                  if not result["bars"]:
+                      print("No validated bars for this venue")
+          except ProbeError as error:
+              raise SystemExit(str(error)) from None
+          PY
+      - name: Xetra catalogue and 20-history pilot
+        env:
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+        run: python sparcero_probe.py --sample 20
