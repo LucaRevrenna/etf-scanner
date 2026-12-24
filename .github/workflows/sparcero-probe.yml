@@ -1,4 +1,4 @@
-name: Sparcero pilot (read-only)
+name: Sparcero research integration (read-only)
 on:
   push:
     branches: [booster-v2-sparcero-probe]
@@ -10,7 +10,7 @@ concurrency:
   group: sparcero-probe
   cancel-in-progress: false
 jobs:
-  pilot:
+  integration:
     if: github.ref == 'refs/heads/booster-v2-sparcero-probe'
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -25,28 +25,7 @@ jobs:
         run: pip install "exchange-calendars>=4.8,<5"
       - name: Offline tests
         run: python -m unittest discover -s tests -p "test_sparcero*.py"
-      - name: Live SWDA benchmark, Milan and Xetra
+      - name: One bounded live integration test (Milan and Xetra)
         env:
           SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
-        run: |
-          python - <<'PY'
-          import datetime as dt, json, os
-          from sparcero_probe import Api, ProbeError, eod_summary
-          from sparcero_quality import audit_history, expected_sessions
-          try:
-              api = Api(os.environ.get("SPARCERO_API_KEY"))
-              cutoff = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)
-              for mic, start in (("XMIL", "2025-10-10"), ("XETR", "2025-09-10")):
-                  payload = api.request("eod", {"isin":"IE00B4L5Y983","operatingVenue":mic,"from":start,"to":str(cutoff)})
-                  result = eod_summary(payload, cutoff)
-                  result["historical_quality"] = audit_history(payload, cutoff, expected_sessions(mic, start, cutoff))
-                  print(json.dumps({"benchmark":"SWDA","venue":mic,**result}))
-                  if not result["bars"]:
-                      print("No validated bars for this venue")
-          except ProbeError as error:
-              raise SystemExit(str(error)) from None
-          PY
-      - name: Xetra catalogue and 20-history pilot
-        env:
-          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
-        run: python sparcero_probe.py --sample 20 --validate-sessions
+        run: python sparcero_feed.py --milan-limit 10 --xetra-limit 10
