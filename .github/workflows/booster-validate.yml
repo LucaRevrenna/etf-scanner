@@ -1,0 +1,35 @@
+name: Booster V2 isolated validation
+on:
+  push:
+    branches: [booster-v2-sparcero-probe]
+    paths: ['.github/workflows/booster-validate.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/booster-v2-sparcero-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_booster_research.py
+      - run: node --test tests/booster-v2.test.cjs
+      - name: Validate curated sector histories and encryption in memory
+        env:
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+          ETF_DATA_PASSPHRASE: ${{ secrets.ETF_DATA_PASSPHRASE }}
+        run: python booster_research.py --validate-only
+      - name: Confirm no snapshot was written
+        run: |
+          test ! -f docs/booster-research.json
+          test ! -f docs/booster-research.sealed.json
+          git diff --exit-code
