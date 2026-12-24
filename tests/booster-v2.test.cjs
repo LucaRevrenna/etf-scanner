@@ -17,3 +17,4 @@ test("UI switches demo, preserves weights locally, and blocks real signals",asyn
  assert.equal(JSON.parse(storage.get("etf-scanner-booster-v2-weights")).length,2);assert.equal(get("#portfolio-copy").hidden,false);
  get("#portfolio-clear").handlers.click();assert.equal(get("#portfolio-analyze").disabled,true);assert.equal(get("#portfolio-report").hidden,true);
 });
+test("research emits descriptive observations only and no raw bars",()=>{const d=B.demo();d.mode="research";d.provider="Sparcero MiFID II";d.priceAdjustment="unadjusted";for(const f of d.funds){f.calendarPass=true;f.reviewFlag=false;}const r=B.publicResearch(d);assert.equal(r.operational,false);assert.equal(r.mode,"research");assert.ok(r.promising.length);assert.equal(r.probability,null);assert.ok(r.promising.every(x=>!x.bars&&x.spark.length===25));d.funds[0].reviewFlag=true;assert.equal(B.publicResearch(d).ready,false);});
