@@ -1,0 +1,31 @@
+name: Sparcero research integration (read-only)
+on:
+  push:
+    branches: [booster-v2-sparcero-probe]
+    paths: ['.github/workflows/sparcero-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sparcero-probe
+  cancel-in-progress: false
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/booster-v2-sparcero-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install exchange calendars
+        run: pip install "exchange-calendars>=4.8,<5"
+      - name: Offline tests
+        run: python -m unittest discover -s tests -p "test_sparcero*.py"
+      - name: One bounded live integration test (Milan and Xetra)
+        env:
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+        run: python sparcero_feed.py --milan-limit 10 --xetra-limit 10

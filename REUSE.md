@@ -74,3 +74,17 @@ Interfaccia centrata sulle opportunità vs SWDA, navigazione secondaria raccolta
 
 ### ETF 0.5.3
 Modulo ETFBoost separato per selezione tecnica sperimentale, controlli manuali locali con provenienza e scadenza, confronto storico dei due shortlist; non promuove automaticamente la strategia a paper trading. Nessun dato PRE-PUMP, nessuna modifica al gate della raccolta.
+
+
+## Esperimento Sparcero — qualità storica
+Il ramo `booster-v2-sparcero-probe` contiene il collaudo di sola lettura e i controlli di calendario/discontinuità in `sparcero_quality.py`. Vedi [BOOST_V2_SPARCERO.md](BOOST_V2_SPARCERO.md). Nessun cambiamento ai segnali o al feed operativo; le rettifiche e la verifica indipendente sono ancora necessarie.
+
+### Sparcero — separazione dei flussi
+Il nuovo adattatore `sparcero_feed.py` riusa il catalogo ETF fissando la sede esatta e produce serie grezze solo in memoria per ricerca. Non riusa lo schema rettificato, il ledger o l'archivio Yahoo; nessuna modifica al PRE-PUMP. Test dedicati in `tests/test_sparcero_feed.py`.
+
+
+### Booster V2
+I nuovi file `docs/booster-v2*` e `tests/booster-v2.test.cjs` sono implementazione originale per ETF Scanner, con chiave locale dedicata. Nessun riuso di dati PRE-PUMP. Il precedente motore è mantenuto separato.
+
+### Ricerca Sparcero e replay
+Componenti originali `booster_research.py`, `docs/booster-replay.js`: riuso del vault ETF esistente con nuovo file e nuovo tipo di snapshot, soli dati MiFID II Sparcero e tasso BCE con attribuzione. Nessun riuso di dati Yahoo o PRE-PUMP; nessuna attivazione di produzione.

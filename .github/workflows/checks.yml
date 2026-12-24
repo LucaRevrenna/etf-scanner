@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: '22'
       - run: python -m unittest discover -s tests
-      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs
+      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs tests/booster-v2.test.cjs tests/booster-replay.test.cjs
