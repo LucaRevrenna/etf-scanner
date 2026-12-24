@@ -213,3 +213,6 @@ Il workflow `ETF Yahoo repair comparison` confronta il metodo standard con la mo
 
 ## Esperimento Sparcero — qualità storica
 Il ramo `booster-v2-sparcero-probe` contiene il collaudo di sola lettura e i controlli di calendario/discontinuità in `sparcero_quality.py`. Vedi [BOOST_V2_SPARCERO.md](BOOST_V2_SPARCERO.md). Nessun cambiamento ai segnali o al feed operativo; le rettifiche e la verifica indipendente sono ancora necessarie.
+
+### Sparcero — ingestione di ricerca separata
+Il ramo sperimentale integra il catalogo ETFplus/Xetra con `sparcero_feed.py`, validazione calendario e OHLCV grezzo, batch limitato e confronto indipendente per listing identico. Il workflow esegue un unico test di 20 strumenti. Nessun prezzo rettificato inventato, nessun accesso Yahoo, nessuna promozione operativa o nuova persistenza. Vedi [BOOST_V2_SPARCERO.md](BOOST_V2_SPARCERO.md).
