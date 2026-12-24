@@ -81,4 +81,10 @@ Il ramo `booster-v2-sparcero-probe` contiene il collaudo di sola lettura e i con
 
 ### Sparcero — separazione dei flussi
 Il nuovo adattatore `sparcero_feed.py` riusa il catalogo ETF fissando la sede esatta e produce serie grezze solo in memoria per ricerca. Non riusa lo schema rettificato, il ledger o l'archivio Yahoo; nessuna modifica al PRE-PUMP. Test dedicati in `tests/test_sparcero_feed.py`.
-\n\n### Booster V2\nI nuovi file `docs/booster-v2*` e `tests/booster-v2.test.cjs` sono implementazione originale per ETF Scanner, con chiave locale dedicata. Nessun riuso di dati PRE-PUMP. Il precedente motore è mantenuto separato.\n
+
+
+### Booster V2
+I nuovi file `docs/booster-v2*` e `tests/booster-v2.test.cjs` sono implementazione originale per ETF Scanner, con chiave locale dedicata. Nessun riuso di dati PRE-PUMP. Il precedente motore è mantenuto separato.
+
+### Ricerca Sparcero e replay
+Componenti originali `booster_research.py`, `docs/booster-replay.js`: riuso del vault ETF esistente con nuovo file e nuovo tipo di snapshot, soli dati MiFID II Sparcero e tasso BCE con attribuzione. Nessun riuso di dati Yahoo o PRE-PUMP; nessuna attivazione di produzione.
