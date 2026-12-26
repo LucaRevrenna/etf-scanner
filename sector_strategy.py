@@ -27,34 +27,34 @@ DASH=ROOT/"docs/booster-watch.sealed.json"
 LIMIT=150
 WATCH_DAYS=180
 EXPLORATION=30
-PLAN_VERSION=2
+PLAN_VERSION=3
 NEWS={
     "BCE":"https://www.ecb.europa.eu/rss/press.html",
     "Federal Reserve":"https://www.federalreserve.gov/feeds/press_monetary.xml",
 }
 # Name-based hypotheses are NOT issuer verification, UCITS verification or holdings.
 ALIASES={
- "Difesa":r"defen[cs]e|aerospace|defence",
- "Uranio":r"uranium|nuclear",
- "Semiconduttori":r"semiconduct|chipmakers",
- "Cybersecurity":r"cyber\s*security|cybersecurity",
- "Intelligenza artificiale":r"artificial intelligence|\bai\b",
+ "Difesa":r"defen[cs]|aero.?space",
+ "Uranio":r"uranium|uran\.?\b|nuclear|nucle",
+ "Semiconduttori":r"semicond|semicon|semic\.?\b|chipmakers",
+ "Cybersecurity":r"cyber",
+ "Intelligenza artificiale":r"artif(?:icial)?[. ]+intell|\bai\b",
  "Quantum computing":r"quantum",
- "Biotecnologie":r"biotech|biopharma|pharma breakthrough",
- "Energia pulita":r"clean energy|renewable|solar|hydrogen",
- "Minatori oro":r"gold miners|gold mining",
- "Minatori rame":r"copper miners|copper mining",
- "Minatori argento":r"silver miners|silver mining",
- "Terre rare":r"rare earth|strategic metals",
+ "Biotecnologie":r"bio[. ]?tech|biopharma|pharma breakthrough",
+ "Energia pulita":r"clean[. ]+energ|renewab|solar|hydrogen",
+ "Minatori oro":r"gold[. ]+min",
+ "Minatori rame":r"copper[. ]+min",
+ "Minatori argento":r"silver[. ]+min",
+ "Terre rare":r"rare[. ]+earth|strategic[. ]+met",
  "Litio e batterie":r"lithium|battery|batteries",
  "Spazio":r"space innovat|space tech",
- "Robotica":r"robotic|automation",
+ "Robotica":r"robot|automat",
  "Infrastrutture digitali":r"data cent[er]+|digital infrastructure",
  "Cloud":r"cloud computing",
  "Infrastrutture":r"infrastructure",
- "Sanità":r"health ?care",
- "Finanziari":r"financials|banks",
- "Industriali":r"industrials",
+ "Sanità":r"health[. ]?care|health[. ]?c\b",
+ "Finanziari":r"financial|finan[. ]|banks",
+ "Industriali":r"industr",
  "Energia":r"\benergy\b|oil and gas",
  "Acqua":r"water",
  "India":r"\bindia\b",
@@ -77,7 +77,7 @@ def theme(row):
         if cat=="Tecnologia / Nasdaq":return "Tecnologia / Nasdaq","catalogue"
         return cat.split(": ",1)[-1],"catalogue"
     name=row.get("name","")
-    if row.get("product_type")!="ETF" or not row.get("ucits_name_hint") or EXCLUDED.search(name):
+    if row.get("product_type")!="ETF" or "RENTEN" in row.get("source_group","").upper() or EXCLUDED.search(name):
         return None,"unclassified"
     for label,pat in ALIASES.items():
         if re.search(pat,name,re.I):return label,"name_hypothesis"
@@ -357,7 +357,8 @@ def run_sector(phrase,api,config,catalogue,now,policy,directory=DIR,report_path=
     bench=next(k for k,r in meta.items() if r["listing"].symbol==config["benchmark"])
     guard=None
     # Fixed shortlist per cutoff. No repeated broad quote sweep within a day.
-    if not plan or plan.get("cutoff")!=str(cutoff) or plan.get("version")!=PLAN_VERSION:
+    replanned=not plan or plan.get("cutoff")!=str(cutoff) or plan.get("version")!=PLAN_VERSION
+    if replanned:
         candidates=[r["listing"] for r in meta.values() if r["listing"].mic=="XETR" and r["theme"]]
         try:moves=latest_moves(api,candidates,sessions,delay)
         except ProbeError as exc:
@@ -376,7 +377,7 @@ def run_sector(phrase,api,config,catalogue,now,policy,directory=DIR,report_path=
     last=previous.get("last_batch") or {}
     if (last.get("completed",0)>=20 and last.get("empty",0)/last["completed"]>=.9) or last.get("deferred",0)>=10:limit=min(limit,20)
     batch=[meta[k]["listing"] for k in targets[:limit]] if not guard else []
-    if not batch and not guard and previous.get("strategy")=="sector_dynamic" and previous.get("cutoff")==str(cutoff) and previous.get("provider_guard") is None:
+    if not batch and not guard and not replanned and previous.get("strategy")=="sector_dynamic" and previous.get("cutoff")==str(cutoff) and previous.get("provider_guard") is None:
         return None
     changes,stats,g=collect(api,batch,funds,attempts,cutoff,now,calendar,delay)
     guard=guard or g
@@ -388,6 +389,7 @@ def run_sector(phrase,api,config,catalogue,now,policy,directory=DIR,report_path=
     report.update({"strategy":"sector_dynamic","reference_count":len(plan["reference"]),
         "dynamic_count":len(plan["dynamic"]),"light_quote_matches":plan["probed"],
         "quote_recent":plan["quote_recent"],"exploratory_count":plan["exploratory"],
+        "eligible_theme_count":sum(r["listing"].mic=="XETR" and bool(r["theme"]) for r in meta.values()),
         "daily_target":len(chosen),"daily_attempted":sum(attempts.get(k,{}).get("cutoff")==str(cutoff) for k in chosen),
         "daily_stored":sum(k in funds and funds[k].get("cutoff")==str(cutoff) for k in chosen),
         "active_watch":dash["active_watch"],"archived_watch":dash["archived_count"],

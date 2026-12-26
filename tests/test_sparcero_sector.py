@@ -38,6 +38,10 @@ class T(unittest.TestCase):
     def test_theme_exact_and_exclusion(self):
         m=metadata(CONFIG)
         self.assertEqual(m["XETR:"+C]["classification"],"name_hypothesis")
+        short=row("S.DE",C,"XETR","ISH MSCI GLB SEMIC. U.ETF","Da classificare")
+        short["ucits_name_hint"]=False
+        self.assertEqual(theme(short),("Semiconduttori","name_hypothesis"))
+        short["source_group"]="RENTEN";self.assertIsNone(theme(short)[0])
         self.assertIsNone(theme(row("L.DE",C,"XETR","2x leverage Artificial Intelligence UCITS ETF","Da classificare"))[0])
     def test_bounded_and_no_full_catalogue_fallback(self):
         m=metadata(CONFIG)
