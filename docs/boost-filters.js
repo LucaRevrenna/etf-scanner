@@ -151,5 +151,54 @@ function replay(E,snapshot,{demo=false,commission={rate:.0019,min:2.95,max:19}}=
  }
  return {dates,start,end,rows:rows.map(row=>({...row,old:{...row.old,mean:row.old.count?row.old.sum/row.old.count:null,winRate:row.old.count?100*row.old.wins/row.old.count:null},new:{...row.new,mean:row.new.count?row.new.sum/row.new.count:null,winRate:row.new.count?100*row.new.wins/row.new.count:null}}))};
 }
-return {RULES,evidenceFields,safeEvidence,evidenceStatus,technical,techReasons,screen,portfolioContext,replay};
+// Sector radar research triage, not a financial model or probability.
+// The 40-session target is a research specification only; raw data do not
+// support calibrated target-before-stop estimates. Never fill weak slots.
+function researchTop3(snapshot,status,now=Date.now()){
+ const blocked=!snapshot||snapshot.operational!==false||snapshot.source_quality!=="research_only"||
+  !status||status.strategy!=="sector_dynamic"||status.state!=="active"||
+  status.operational!==false||status.offline||snapshot.offline||
+  snapshot.updated_at!==status.watch_updated_at||
+  !Number.isFinite(Date.parse(snapshot.updated_at))||
+  Date.parse(snapshot.updated_at)>now+60000||
+  now-Date.parse(snapshot.updated_at)>18*3600000||
+  Boolean(status.provider_guard);
+ const result={horizonSessions:40,targets:[30,50],probabilityValidated:false,blocked:!!blocked,rows:[]};
+ if(blocked)return result;
+ const cap=(v,l,h)=>Math.max(l,Math.min(h,v)),rows=[];
+ const sectors=new Map((snapshot.sectors||[]).map(x=>[x.name,x]));
+ for(const r of snapshot.funds||[]){
+  const m=r.metrics,quality=r.quality;
+  if(r.archived||!r.first_observed_at||!r.isin||!m||!quality||quality.large_raw_moves!==0||
+   r.latest!==m.date||!r.latest||r.latest>snapshot.cutoff||
+   ![m.r5,m.r20,m.acc,m.rvol,m.volatility,m.turnover,m.drawdown].every(Number.isFinite)||
+   m.turnover<50000||m.r5<=0||m.rvol<=0||m.overextended!==false||
+   !(m.hype===true||m.recovery===true||m.r5>=5))continue;
+  const spike=Number.isFinite(m.spike?.change)&&m.spike.change>=10?m.spike.change:0;
+  // Require real historical amplitude as a triage criterion, not a prediction.
+  if(m.volatility<25||(!spike&&m.volatility<35))continue;
+  const theme=sectors.get(r.theme);
+  const themeSupport=theme&&Number.isFinite(theme.r5)&&Number.isFinite(theme.acc)?
+   cap(theme.r5,0,6)*.5+cap(theme.acc,0,8)*.25:0;
+  // Bounded point weights: no percentage or prediction is exposed to user.
+  const momentum=cap(m.r5,0,12)*2+cap(m.acc,0,20)*1.5;
+  const volume=cap(m.rvol-1,0,1.5)*12;
+  const amplitude=cap(spike,0,25)*.5;
+  const pattern=(m.hype===true?8:0)+(m.recovery===true?8:0);
+  const risk=cap(m.volatility-65,0,80)*.2+cap(-m.drawdown-25,0,60)*.15;
+  const score=momentum+volume+amplitude+pattern+themeSupport-risk;
+  const reasons=[];
+  if(m.hype)reasons.push("Momentum in accelerazione");
+  if(m.recovery)reasons.push("Recupero tecnico");
+  if(m.r5>=5)reasons.push("Rialzo recente");
+  if(m.rvol>=1.15)reasons.push("Volumi in aumento");
+  if(spike)reasons.push("Scatto recente ≥10%");
+  rows.push({fund:r,score,reasons,prob30:null,prob50:null});
+ }
+ rows.sort((a,b)=>b.score-a.score||String(a.fund.id).localeCompare(String(b.fund.id)));
+ const seen=new Set();
+ for(const x of rows){if(seen.has(x.fund.isin))continue;seen.add(x.fund.isin);result.rows.push(x);if(result.rows.length===3)break;}
+ return result;
+}
+return {RULES,evidenceFields,safeEvidence,evidenceStatus,technical,techReasons,screen,portfolioContext,replay,researchTop3};
 });

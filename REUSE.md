@@ -94,3 +94,11 @@ scheda per ETF e scenari locali non operativi. Nessuna modifica al PRE-PUMP.
 Estensione del modulo `docs/vault.js`: memoria IndexedDB isolata, cifratura locale
 con chiave Web Crypto non esportabile, opt-in per 30 giorni e revoca locale.
 Nessun nuovo secret o workflow, nessuna modifica alle scansioni o a PRE-PUMP.
+
+
+### 26/12/2026 — Top 3 ricerca breve
+
+Vista di ricerca ridotta a tre schede usando `docs/boost-filters.js` e
+`docs/app.js`; ranking esclusivamente tecnico, nessuna probabilità attribuita.
+Raccolta e archivio invariati, lista completa espandibile. Nessuna modifica
+al PRE-PUMP o al simulatore.

@@ -146,3 +146,23 @@ test("replay locale separato: nessun dato sintetico in reale, finestre e costi d
  assert(r.rows.some(x=>x.new.count>0));assert.deepEqual(B.replay(E,d,{demo:true}),r);
  assert.equal(B.replay(E,d,{demo:false}).dates,0);
 });
+
+test("radar top 3: priorità tecnica deterministica, non probabilità, filtri e dedup",()=>{
+ const B=require("../docs/boost-filters.js"),now=Date.parse("2026-12-26T16:00:00Z");
+ const date="2026-12-23",updated_at=new Date(now).toISOString();
+ const fund=(id,r5,extra={})=>({id,symbol:id,isin:"ISIN-"+id,theme:"Test",first_observed_at:updated_at,latest:date,quality:{large_raw_moves:0},metrics:{date,r5,r20:10,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,spike:{change:12},overextended:false,...extra}});
+ const a=fund("A",10),b=fund("B",8),c=fund("C",6),d=fund("D",4);
+ const invalid=[fund("TOO-EXTENDED",20,{overextended:true}),fund("LOW-LIQUID",20,{turnover:100}),fund("LOW-AMPLITUDE",20,{volatility:12}),{...fund("ARCHIVED",20),archived:true},{...fund("STALE",20),latest:"2026-12-22"},{...fund("BAD-QUALITY",20),quality:{large_raw_moves:1}},{...fund("UNKNOWN",20),first_observed_at:null}];
+ const duplicate={...fund("A-DUP",9),isin:a.isin};
+ const snapshot={updated_at,cutoff:"2026-12-25",operational:false,source_quality:"research_only",funds:[d,...invalid,c,duplicate,b,a],sectors:[]};
+ const status={strategy:"sector_dynamic",operational:false,state:"active",watch_updated_at:updated_at};
+ const top=B.researchTop3(snapshot,status,now);
+ assert.deepEqual(top.rows.map(x=>x.fund.id),["A","B","C"]);assert.equal(top.horizonSessions,40);
+ assert.equal(top.probabilityValidated,false);assert(top.rows.every(x=>x.prob30===null&&x.prob50===null));
+ assert.deepEqual(B.researchTop3({...snapshot,funds:[...snapshot.funds].reverse()},status,now).rows.map(x=>x.fund.id),["A","B","C"]);
+ assert.equal(B.researchTop3({...snapshot,funds:[d,...invalid]},status,now).rows.length,1);
+ assert.equal(B.researchTop3(snapshot,{...status,provider_guard:{resume_after:updated_at}},now).rows.length,0);
+ assert.equal(B.researchTop3(snapshot,status,now+19*3600000).rows.length,0);
+ assert.equal(B.researchTop3(snapshot,{...status,watch_updated_at:"different"},now).rows.length,0);
+ assert.equal(B.researchTop3({...snapshot,offline:true},status,now).rows.length,0);
+});

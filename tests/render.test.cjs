@@ -80,3 +80,16 @@ test("radar settoriale: cifrato, osservazioni e scenari non operativi",()=>{
  assert(vm.runInContext("sectorScenario(researchWatch.funds[0])",ctx).includes("Non validato"));
  vm.runInContext("researchWatch=null;vaultPassphrase='';sparceroStatus=null",ctx);
 });
+
+test("radar: tre sole schede nella vista principale; lista completa richiudibile",()=>{
+ vm.runInContext(`demoMode=false;vaultPassphrase="synthetic";const topNow=new Date().toISOString();
+ sparceroStatus={strategy:"sector_dynamic",state:"active",operational:false,watch_updated_at:topNow,updated_at:topNow,watch_available:true};
+ researchWatch={source_quality:"research_only",operational:false,cutoff:"2026-12-25",updated_at:topNow,active_watch:5,sectors:[],funds:Array.from({length:5},(_,i)=>({id:"test"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",first_observed_at:topNow,latest:"2026-12-23",quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}}))};changeTab("scanner")`,ctx);
+ const html=el("#view").innerHTML,main=html.split('<details id="sector-explore"')[0];
+ assert.equal((main.match(/top3-card/g)||[]).length,3);assert(!main.includes("FAKE3"));assert(!main.includes("FAKE4"));
+ assert(main.includes("Probabilità +30%"));assert(main.includes("Probabilità +50%"));assert(main.includes("N/D"));
+ assert(html.includes('<details id="sector-explore" class="panel">'));assert(html.includes("FAKE4"));
+ vm.runInContext("sparceroStatus.offline=true;render()",ctx);
+ assert.equal((el("#view").innerHTML.match(/top3-card/g)||[]).length,0);
+ vm.runInContext("sparceroStatus=null;researchWatch=null;vaultPassphrase=''",ctx);
+});
