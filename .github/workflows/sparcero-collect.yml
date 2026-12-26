@@ -36,7 +36,7 @@ jobs:
         env:
           SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
           ETF_DATA_PASSPHRASE: ${{ secrets.ETF_DATA_PASSPHRASE }}
-        run: python sparcero_collect.py
+        run: python sparcero_collect.py # sector and dynamic radar
       - name: Commit only separate encrypted archive and aggregate diagnostics
         id: commit
         run: |
@@ -44,6 +44,8 @@ jobs:
           git config user.email "etf-scanner@users.noreply.github.com"
           git add -- docs/sparcero-status.json
           if [ -d archive/sparcero ]; then git add -- archive/sparcero; fi
+          if [ -f archive/sparcero-sector-plan.sealed.json ]; then git add -- archive/sparcero-sector-plan.sealed.json; fi
+          if [ -f docs/booster-watch.sealed.json ]; then git add -- docs/booster-watch.sealed.json; fi
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -59,7 +61,9 @@ jobs:
           s=json.load(open("docs/sparcero-status.json"))
           text=f"""### Sparcero — research only
           Status: {s['state']}
-          Distinct attempted: {s['attempted_distinct']}/{s['catalogue']}
+          Research plan: {s.get('reference_count',0)} reference ETFs + {s.get('dynamic_count',0)} dynamic candidates
+          Current daily coverage: {s.get('daily_attempted',0)}/{s.get('daily_target',0)}
+          Active watch observations: {s.get('active_watch',0)}
           Saved histories: {s['stored_histories']}
           Closed OHLCV bars: {s['bars_total']}
           Operational financial signals: 0

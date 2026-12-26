@@ -78,3 +78,12 @@ Modulo ETFBoost separato per selezione tecnica sperimentale, controlli manuali l
 
 ## 26/12/2026 — Sparcero automatico (ricerca)
 Riutilizzati soltanto gli adattatori e i test del ramo ETF `booster-v2-sparcero-probe`, originariamente in memoria; nuovo raccoglitore con rotazione persistente, shard cifrati separati, policy, workflow e diagnostica pubblica aggregata. API gratuita MiFID II, nessuna richiesta Yahoo durante questo workflow. Non promossi il motore sperimentale, il benchmark non rettificato o i segnali al PAC/ledger. Nessun accesso o modifica PRE-PUMP.
+
+
+### 26/12/2026 — radar settoriale
+
+`sector_strategy.py` riusa il collector Sparcero, controllo calendario, checkpoint,
+protezione provider, archivi cifrati e catalogo ufficiale. Aggiunge selezione
+settoriale e osservazioni persistenti, senza promuovere i dati grezzi. La UI
+riusa la navigazione, le componenti e lo sblocco AES-GCM esistenti, con una
+scheda per ETF e scenari locali non operativi. Nessuna modifica al PRE-PUMP.

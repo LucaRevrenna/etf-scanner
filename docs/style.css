@@ -37,3 +37,5 @@
 .footnote{padding:0 24px 24px}
 @media(max-width:850px){.boost-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){.topbar{height:56px;padding:0 14px}#view{padding:20px 14px 10px}#banner:not(:empty){margin:0 14px 12px}.tools-footer{padding:0 14px}.boost-cards{grid-template-columns:1fr}.footnote{padding:0 14px 18px}.topbar .status{font-size:10px;white-space:normal;text-align:right}#nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.sector-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:12px 0}.sector-card .fund-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0}.sector-card h3{font-size:16px}.sector-card .tiny{white-space:normal}.sector-card .row.split{flex-wrap:wrap}.sector-chart{width:100%;height:auto;max-height:300px}.sector-card p{overflow-wrap:anywhere}

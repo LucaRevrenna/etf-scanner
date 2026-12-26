@@ -67,3 +67,16 @@ test("Sparcero: progresso grezzo separato da Yahoo, nessuna promozione",()=>{
  assert.equal(vm.runInContext("Object.values(funds).some(f=>f.fresh)",ctx),false);
  vm.runInContext("sparceroStatus=null",ctx);
 });
+
+test("radar settoriale: cifrato, osservazioni e scenari non operativi",()=>{
+ vm.runInContext(`demoMode=false;vaultPassphrase="";researchWatch=null;sparceroStatus={strategy:"sector_dynamic",reference_count:50,dynamic_count:98,daily_target:148,daily_attempted:60,daily_stored:59,updated_at:new Date().toISOString(),watch_available:true};changeTab("scanner")`,ctx);
+ assert(el("#view").innerHTML.includes("Sblocca il radar ETF"));
+ assert(el("#view").innerHTML.includes("Candidati dinamici"));
+ vm.runInContext(`vaultPassphrase="test-only";researchWatch={updated_at:new Date().toISOString(),active_watch:1,funds:[{id:"research1",symbol:"TEST",name:"Test ETF",theme:"Energia",state:"Osservazione",first_observed_at:"2026-12-26T14:00:00Z",reference_close:100,chart:[{date:"2026-12-23",r:0}],metrics:{r5:5,hype:true}}],sectors:[],news:{items:[],status:{}}};changeTab("scanner")`,ctx);
+ assert(el("#view").innerHTML.includes("Radar delle opportunità"));
+ assert(el("#view").innerHTML.includes("TEST"));
+ assert(el("#view").innerHTML.includes("Ingressi verificati"));
+ assert(vm.runInContext("sectorChart(researchWatch.funds[0])",ctx).includes("un solo punto"));
+ assert(vm.runInContext("sectorScenario(researchWatch.funds[0])",ctx).includes("Non validato"));
+ vm.runInContext("researchWatch=null;vaultPassphrase='';sparceroStatus=null",ctx);
+});

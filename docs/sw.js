@@ -1,6 +1,6 @@
 // Adapted from PRE-PUMP SCANNER docs/sw.js; scope-specific independent caches.
 const SCOPE=new URL(self.registration.scope).pathname;
-const CACHE="etf-scanner-v054-green-"+SCOPE;
+const CACHE="etf-scanner-v055-green-"+SCOPE;
 const SHELL=["./","index.html","style.css","app.js","engine.js","boost-filters.js","virtual.js","vault.js","catalog.json","catalog-status.json","repair-validation.json","feed-policy.json","sparcero-status.json","manifest.json","icon192.png","icon512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{

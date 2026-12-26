@@ -31,7 +31,7 @@ function safeState(x){
 function readLocal(k){try{return safeState(JSON.parse(localStorage.getItem(k)||"null"));}catch{return defaults();}}
 let demoMode=false, state=readLocal(KEY), market={funds:[],attempts:[],benchmark:"SWDA.MI",updated_at:null}, funds={}, tab="scanner", backSymbol="", backYears=3, backResult=[], backBenchmark="", pickerMode="", installEvent=null;
 let virtualDemoCache=null,boostReplay=null;
-let feedPolicy={state:"awaiting_authorization"},sparceroStatus=null;
+let feedPolicy={state:"awaiting_authorization"},sparceroStatus=null,researchWatch=null,sectorQuery="",sectorShown=12;
 const sparceroStarted=()=>sparceroStatus?.collection_mode==="raw_research_archive"&&sparceroStatus?.state!=="waiting_first_run";
 const collectionPaused=()=>feedPolicy.state!=="authorized"||publicMarket.provider_guard?.resume_after&&Date.parse(publicMarket.provider_guard.resume_after)>Date.now();
 let publicMarket=market,catalog=[],baseCatalog=[],catalogStatus=null,repairValidation=null,universeQuery="",universePage=0,vaultPassphrase="",vaultGeneration=0;
@@ -81,7 +81,7 @@ function render(){
  if(!demoMode&&collectionPaused()){
   st.textContent=sparceroStarted()?"Sparcero · solo ricerca":"Raccolta sospesa";
   st.className="status";
-  $("#banner").innerHTML='<div class="notice amber"><div><strong>'+(sparceroStarted()?"Segnali finanziari sospesi":"Raccolta sospesa")+'</strong>'+esc(sparceroStarted()?"Gli storici Sparcero sono separati e non rettificati; i dati di ricerca non alimentano BOOST, PAC o il simulatore. Yahoo rimane sospeso.":feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(publicMarket.private_available?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
+  $("#banner").innerHTML='<div class="notice amber"><div><strong>'+(sparceroStarted()?"Segnali finanziari sospesi":"Raccolta sospesa")+'</strong>'+esc(sparceroStarted()?"Gli storici Sparcero alimentano soltanto il radar di ricerca: nessun ingresso, uscita, PAC o simulazione operativa con prezzi non rettificati. Yahoo rimane sospeso.":feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(publicMarket.private_available?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
  }
  const renderer={pac,scanner,virtual:virtualPortfolio,portfolio,marketPage,market:marketPage,backtest:backtestPage,history:historyPage,alerts,settings:settingsPage}[tab];
  view.innerHTML=renderer();if(tab==="backtest"&&backResult.length)drawChart();
@@ -216,6 +216,12 @@ function sparceroOverview(){
  const r=sparceroStatus;
  if(!r)return '<div class="panel"><h2>Raccolta Sparcero</h2><p class="tiny">In attesa del riepilogo della fonte. Market data by Sparcero.</p></div>';
  const total=r.catalogue||0,attempted=r.attempted_distinct||0,saved=r.stored_histories||0;
+ if(r.strategy==="sector_dynamic"){
+  const n=r.daily_target||0,a=r.daily_attempted||0,stale=r.offline||r.updated_at&&Date.now()-Date.parse(r.updated_at)>18*3600*1000;
+  const status=stale?"Riepilogo non aggiornato":r.state==="provider_cooldown"?"Provider in pausa":"Ultimo blocco eseguito";
+  return '<div class="panel"><div class="panel-head"><div><h2>Raccolta settoriale Sparcero</h2><p>'+esc(status)+' · cutoff '+esc(r.cutoff||"—")+'</p></div>'+tag({key:"watch",label:"Ricerca"})+'</div><div class="stats">'+stat("ETF di riferimento",number(r.reference_count||0,0))+stat("Candidati dinamici",number(r.dynamic_count||0,0))+stat("Tentati nel piano",number(a,0)+"/"+number(n,0))+stat("Storici nel piano",number(r.daily_stored||0,0),"Cutoff corrente")+'</div>'+ (n?meter(100*a/n):"")+'<p class="tiny">Catalogo: '+number(total,0)+' identità; non è l’obiettivo di raccolta. Archivio conservato: '+number(saved,0)+' ETF, '+number(r.bars_total||0,0)+' barre. Quotazioni leggere nell’ultimo screening: '+number(r.light_quote_matches||0,0)+'. Nessuna raccolta indiscriminata della totalità del catalogo.</p><p class="tiny">Market data by Sparcero · <a href="https://sparcero.com/mifid-ii-data-licence/" target="_blank" rel="noopener noreferrer">Licenza</a></p></div>';
+ }
+
  const stale=r.offline||r.updated_at&&Date.now()-Date.parse(r.updated_at)>18*3600*1000;
  const cooldown=r.provider_guard?.resume_after;
  const state=r.state==="waiting_first_run"?"Programmato · primo blocco in attesa":stale?"Ultimo riepilogo disponibile · non aggiornato":cooldown&&Date.parse(cooldown)>Date.now()?"In pausa · limite o errore del provider":"Ultimo blocco eseguito · solo ricerca";
@@ -228,7 +234,72 @@ function sparceroOverview(){
  (total?'<p class="tiny">Milano: '+number(v.XMIL?.stored_histories||0,0)+'/'+number(v.XMIL?.catalogue||0,0)+' · Xetra: '+number(v.XETR?.stored_histories||0,0)+'/'+number(v.XETR?.catalogue||0,0)+'. Ultima seduta salvata: '+esc(r.latest_stored_session||"—")+'.</p>':'')+
  '<p class="tiny">'+(cooldown&&Date.parse(cooldown)>Date.now()?"Nuove richieste non prima di "+esc(new Date(cooldown).toLocaleString("it-IT"))+". ":"")+'Prezzi grezzi, senza rettifiche dividendi/split; nessun segnale finanziario da questa fonte. Market data by Sparcero · <a href="https://sparcero.com/mifid-ii-data-licence/" target="_blank" rel="noopener noreferrer">Licenza</a>.</p></div>';
 }
+function sectorChart(r){
+ const a=Array.isArray(r.chart)?r.chart.filter(p=>typeof p.date==="string"&&Number.isFinite(p.r)):[],valid=a.filter(p=>Number.isFinite(Date.parse(p.date)));
+ if(!valid.length)return '<p class="tiny">Il grafico partirà dalla prima osservazione tecnica registrata. Nessun segnale ricostruito a posteriori.</p>';
+ const vals=valid.flatMap(p=>[p.r,...(Number.isFinite(p.swda)?[p.swda]:[])]),lo=Math.min(0,...vals)-1,hi=Math.max(0,...vals)+1,
+ t0=Date.parse(valid[0].date),t1=Date.parse(valid.at(-1).date),x=p=>60+(Date.parse(p.date)-t0)/(t1-t0||1)*580,y=v=>225-(v-lo)/(hi-lo)*190;
+ const n=v=>Number(v).toFixed(2),line=k=>{let path="",open=false;for(const p of valid){if(!Number.isFinite(p[k])){open=false;continue;}path+=(open?"L":"M")+n(x(p))+" "+n(y(p[k]))+" ";open=true;}return path;};
+ let svg='<svg class="chart sector-chart" viewBox="0 0 700 260" role="img" aria-label="Variazione grezza dalla prima osservazione">';
+ for(let i=0;i<5;i++){const v=lo+(hi-lo)*i/4;svg+='<line x1="60" x2="640" y1="'+n(y(v))+'" y2="'+n(y(v))+'" stroke="currentColor" opacity=".12"/><text x="54" y="'+n(y(v)+5)+'" text-anchor="end" fill="currentColor" font-size="16">'+esc(number(v,1))+'%</text>';}
+ svg+='<line x1="60" x2="640" y1="'+n(y(0))+'" y2="'+n(y(0))+'" stroke="currentColor" opacity=".5" stroke-dasharray="4 4"/><path d="'+line("r")+'" fill="none" stroke="#15917c" stroke-width="3"/><path d="'+line("swda")+'" fill="none" stroke="#6b80a8" stroke-width="2" stroke-dasharray="6 4"/>';
+ svg+='<circle cx="'+n(x(valid.at(-1)))+'" cy="'+n(y(valid.at(-1).r))+'" r="5" fill="#15917c"/><text x="60" y="249" fill="currentColor" font-size="16">'+esc(valid[0].date)+'</text>';
+ if(t1!==t0)svg+='<text x="640" y="249" text-anchor="end" fill="currentColor" font-size="16">'+esc(valid.at(-1).date)+'</text>';
+ return svg+'</svg><div class="legend"><span>● ETF · prezzo grezzo</span><span>– – SWDA · sedute coincidenti</span></div><p class="tiny">'+(valid.length===1?"Prima osservazione: un solo punto registrato. ":"")+'Base: chiusura disponibile al momento della prima osservazione, non prezzo di acquisto. Rettifiche e dividendi non verificati.</p>';
+}
+function scenarioStore(){
+ try{const x=JSON.parse(localStorage.getItem(KEY+"-sector-scenarios")||"{}");return x&&typeof x==="object"&&!Array.isArray(x)?x:{};}catch{return {};}
+}
+function sectorScenario(r){
+ const old=scenarioStore()[r.id]||{},base=Number.isFinite(old.entry)&&old.entry>0?old.entry:r.reference_close,
+ target=[30,40,50].includes(old.target)?old.target:40,trail=Number.isFinite(old.trail)&&old.trail>=1&&old.trail<=50?old.trail:10;
+ // No claim of actual stop activation. An observed-price example is not an executed trade.
+ const peak=Number.isFinite(r.reference_close)&&r.chart?.length?Math.max(...r.chart.map(p=>r.reference_close*(1+p.r/100))):null;
+ const trailLevel=Number.isFinite(peak)?peak*(1-trail/100):null;
+ return '<div class="panel"><h3>Strategia di uscita · simulazione</h3><p class="tiny">Parametri locali, non sono ordini o istruzioni. Il trailing esemplificativo usa il massimo delle chiusure osservate dal radar, non il massimo dall’acquisto: non rappresenta una posizione reale.</p>'+
+ '<form id="sector-scenario-form" class="form-grid"><input type="hidden" name="key" value="'+esc(r.id)+'"><div class="field"><label>Prezzo di riferimento scenario (€)</label><input name="entry" type="number" min="0.0001" max="10000000" step="any" value="'+(Number.isFinite(base)?base.toFixed(4):"")+'" required></div><div class="field"><label>Obiettivo</label><select name="target">'+[30,40,50].map(n=>'<option value="'+n+'" '+(n===target?"selected":"")+'>'+n+'%</option>').join("")+'</select></div><div class="field"><label>Trailing esemplificativo (%)</label><input name="trail" type="number" min="1" max="50" step=".1" value="'+trail+'" required></div><button type="submit" class="outline">Ricalcola scenario</button></form>'+
+ '<div class="fund-metrics"><div><span>Obiettivo teorico</span><b>'+money(Number.isFinite(base)?base*(1+target/100):null)+'</b></div><div><span>Trailing sul radar</span><b>'+money(trailLevel)+'</b></div><div><span>Segnale di uscita</span><b>Non validato</b></div><div><span>Ingresso</span><b>Non validato</b></div></div><p class="tiny">Alternativa da testare: uscita per deterioramento del catalizzatore, obiettivi parziali o stop proporzionato alla volatilità. Prezzo di uscita non garantito.</p></div>';
+}
+function sectorDetails(id){
+ if(!researchWatch||!vaultPassphrase||demoMode)return;
+ const r=researchWatch.funds.find(x=>x.id===id);if(!r)return;
+ const m=r.metrics||{},since=r.chart?.at(-1)?.r;
+ dialog('<h2>'+esc(r.symbol)+' · '+esc(r.name)+'</h2><p class="muted">'+esc(r.isin)+' · '+esc(r.mic)+' · '+esc(r.theme)+' · '+(r.classification==="name_hypothesis"?"Tema ipotizzato dal nome, UCITS e Fineco da verificare":"Categoria di catalogo")+'</p><div class="row split">'+tag({key:"watch",label:r.state})+'<b>'+money(r.close)+' · '+esc(r.latest||"—")+'</b></div>'+
+ '<div class="stats">'+stat("Dalla prima osservazione",percent(since),r.first_observed_at?new Date(r.first_observed_at).toLocaleDateString("it-IT"):"Nessuna osservazione",color(since))+stat("5 sedute",percent(m.r5),"Prezzo non rettificato",color(m.r5))+'</div>'+sectorChart(r)+
+ '<div class="fund-metrics"><div><span>Rialzo · 30/90/180 giorni</span><b>N/D</b></div><div><span>Ribasso · 30/90/180 giorni</span><b>N/D</b></div><div><span>+30% prima dello stop</span><b>N/D</b></div><div><span>+50% prima dello stop</span><b>N/D</b></div></div><p class="tiny">Probabilità non calcolabili: prezzi rettificati e validazione fuori campione mancanti. Non equivalgono a zero.</p>'+
+ '<div class="fund-metrics">'+[["20 sedute",percent(m.r20)],["Accelerazione (p.p.)",number(m.acc)],["Volumi 5/20",Number.isFinite(m.rvol)?number(m.rvol,2)+"×":"—"],["Drawdown",percent(m.drawdown)],["Volatilità annualizzata",percent(m.volatility)],["Controvalore mediano",money(m.turnover)]].map(([l,v])=>'<div><span>'+esc(l)+'</span><b>'+esc(v)+'</b></div>').join("")+'</div>'+
+ (m.spike?'<p class="tiny">Scatto grezzo massimo recente: '+percent(m.spike.change)+' dal '+esc(m.spike.from)+' al '+esc(m.spike.to)+'</p>':'')+
+ sectorScenario(r)+'<p class="tiny">Notizie macro nella home; catalizzatori, fondamentali, sovrapposizioni, spread e corporate actions specifici non verificati. Non usare il radar come raccomandazione.</p>');
+}
+function sectorCard(r){
+ const m=r.metrics||{},p=r.chart?.at(-1)?.r;
+ return '<div class="fund-card sector-card"><div class="row split"><div><h3>'+esc(r.symbol)+'</h3><p class="tiny">'+esc(r.name)+' · '+esc(r.theme)+'</p></div>'+tag({key:"watch",label:r.state})+'</div><div class="fund-metrics"><div><span>5 sedute</span><b class="'+color(m.r5)+'">'+percent(m.r5)+'</b></div><div><span>Dal radar</span><b class="'+color(p)+'">'+percent(p)+'</b></div><div><span>Rialzo / ribasso</span><b>N/D</b></div><div><span>+30 / +50%</span><b>N/D</b></div></div><div class="row split"><span class="tiny">'+esc(r.latest||"Storico da acquisire")+' · '+(r.classification==="name_hypothesis"?"Tema da verificare":"Catalogo")+'</span>'+btn("sectorDetails","Apri scheda","outline small",r.id)+'</div></div>';
+}
+function sectorResearchPage(){
+ const r=researchWatch, s=sparceroStatus||{};
+ const header='<div class="panel"><div class="panel-head"><div><h2>BOOSTER · radar tattico</h2><p>Orizzonte di ricerca 1–6 mesi · obiettivi da validare +30% / +50%</p></div>'+tag({key:"watch",label:"Prezzi grezzi"})+'</div><p class="tiny">Osservazione tecnica, non segnali d’acquisto o vendita. Nessuna probabilità inventata.</p></div>';
+ if(!r)return header+'<div class="panel">'+empty(vaultPassphrase?"Radar in preparazione":"Sblocca il radar ETF",vaultPassphrase?"La prima fotografia cifrata della selezione settoriale non è ancora disponibile.":"Le osservazioni, le schede e i grafici sono cifrati; usa la stessa password dell’archivio.",vaultPassphrase?btn("refresh","Rileggi dati","primary"):btn("unlock","Sblocca archivio","primary"))+'</div>';
+ const all=r.funds.filter(x=>!x.archived),watch=all.filter(x=>x.first_observed_at),remaining=all.filter(x=>!x.first_observed_at),query=sectorQuery.toUpperCase();
+ const filtered=all.filter(x=>!query||[x.symbol,x.isin,x.name,x.theme].some(v=>String(v||"").toUpperCase().includes(query)));
+ const page=filtered.slice(0,sectorShown),news=r.news?.items||[],sources=r.news?.status||{},benchmark=r.market?.benchmark;
+ const group=(title,rows)=>'<details class="panel"><summary>'+esc(title)+' ('+rows.length+')</summary>'+(rows.length?'<div class="cards">'+rows.slice(0,12).map(sectorCard).join("")+'</div>':'<p class="muted">Nessun candidato tecnico in questa categoria.</p>')+'</details>';
+ return header+(r.offline||s.offline||Date.now()-Date.parse(r.updated_at)>18*3600*1000?'<div class="panel"><b>Ultima fotografia disponibile · non aggiornata</b><p class="tiny">Nessun segnale attuale. Ultimo aggiornamento: '+esc(r.updated_at||"—")+'</p></div>':'')+
+ '<div class="panel"><h2>Mercato e settori</h2><div class="row split"><b>'+esc(r.market?.phase||"Non disponibile")+'</b><span>'+percent(benchmark?.r20)+' · SWDA 20 sedute</span></div><p class="tiny">Solo regime tecnico del benchmark; ciclo macro globale non verificato · seduta '+esc(benchmark?.date||"—")+'.</p>'+
+ (r.sectors?.length?'<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Proxy</th><th>5 sedute</th><th>Accel.</th></tr></thead><tbody>'+r.sectors.slice(0,10).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+number(x.count,0)+'</td><td class="'+color(x.r5)+'">'+percent(x.r5)+'</td><td>'+number(x.acc)+'</td></tr>').join("")+'</tbody></table></div>':'<p class="tiny">Copertura settoriale in attesa di dati coerenti.</p>')+'<p class="tiny">I proxy non misurano il flusso di capitale né l’ampiezza delle aziende sottostanti.</p></div>'+
+ '<div class="panel"><h2>Radar delle opportunità</h2><div class="stats">'+stat("Osservazioni attive",number(r.active_watch,0),"Non segnali")+stat("Candidati in ricerca",number(all.length,0),"Inclusi in attesa")+stat("Ingressi verificati","0","Qualità/validazione in attesa")+stat("Archiviate",number(r.archived_count||0,0),"Orizzonte o listing conclusi")+'</div>'+
+ '<form id="sector-search" class="actions"><input name="query" aria-label="Cerca ETF" placeholder="Ticker, ISIN o settore" value="'+esc(sectorQuery)+'"><button type="submit" class="secondary">Cerca</button></form>'+
+ (page.length?'<div class="cards sector-grid">'+page.map(sectorCard).join("")+'</div>':'<p class="muted">Nessun ETF corrispondente.</p>')+
+ (filtered.length>page.length?btn("sectorMore","Mostra altri ETF","outline"):"")+'<p class="tiny">Mostrati '+page.length+' di '+filtered.length+'. Nessun nuovo acquisto è suggerito automaticamente se non ci sono dati validati.</p></div>'+
+ group("Momentum tecnico",all.filter(x=>x.metrics?.hype))+group("Recuperi tecnici",all.filter(x=>x.metrics?.recovery))+group("ETF +5% o più nelle ultime 5 sedute",all.filter(x=>x.metrics?.r5>=5))+group("Scatti grezzi +10% in massimo 5 sedute",all.filter(x=>x.metrics?.spike))+
+ '<div class="panel"><h2>Notizie di contesto</h2><p class="tiny">RSS ufficiali BCE e Federal Reserve. Non attribuiti automaticamente a un ETF: fonti settoriali e fondamentali specifici ancora da integrare.</p>'+
+ (news.length?news.slice(0,6).map(n=>{let u;try{u=new URL(n.url);if(u.protocol!=="https:"||!["www.ecb.europa.eu","www.federalreserve.gov"].includes(u.hostname))return "";}catch{return "";}return '<p class="tiny"><b>'+esc(n.source)+'</b> · '+esc(n.published_at?.slice(0,10))+' · <a href="'+esc(u.href)+'" target="_blank" rel="noopener noreferrer">'+esc(n.title)+'</a></p>';}).join(""):'<p class="muted">Nessuna notizia verificata disponibile nel feed.</p>')+
+ '<p class="tiny">'+esc(Object.entries(sources).map(([k,v])=>k+": "+(v.state==="ok"?v.count+" titoli":"non disponibile")).join(" · "))+'</p></div>'+
+ (r.archived_watch?.length?'<details class="panel"><summary>Osservazioni archiviate</summary>'+r.archived_watch.map(x=>'<p class="tiny">'+esc(x.name+" · "+x.first_observed_at.slice(0,10)+" · "+x.reason)+'</p>').join("")+'</details>':'')+
+ '<p class="tiny">Market data by Sparcero. Dati grezzi, non rettificati; raccolta e osservazioni distinte da PAC, ordini e portafogli virtuali operativi.</p>';
+}
+
 function scanner(){
+ if(!demoMode&&sparceroStatus?.strategy==="sector_dynamic")return head("Opportunità BOOST","Ricerca settoriale e monitoraggio tattico")+sectorResearchPage()+sparceroOverview()+'<details class="panel"><summary>Diagnostica storica Yahoo</summary>'+rotationOverview()+recoveryOverview()+'</details>';
  const b=boostState(),selection=opportunityState(b),list=selection.candidates;
  const reference=demoMode?"il benchmark sintetico":"SWDA (MSCI World)";
  return head("Opportunità BOOST","ETF da valutare per una possibile sovraperformance rispetto a "+reference+".")+sparceroOverview()+
@@ -314,7 +385,7 @@ function record(){const rows=E.plan(state.holdings,funds,state.settings).rows.fi
 function openPicker(mode){pickerMode=mode;const p=$("#file-picker");p.accept=mode==="csv"?".csv,text/csv":".json,application/json";p.value="";p.click();}
 function vaultHelp(){dialog('<h2>Archivio privato</h2><p>Il workflow pubblica soltanto diagnostica e, se configurato, dati cifrati con AES-256-GCM. Crea nel repository <b>ETF SCANNER</b> un Actions repository secret chiamato <code>ETF_DATA_PASSPHRASE</code> (password casuale, unica, almeno 20 caratteri). Non inserirla nel codice o in ChatGPT. Dopo una scansione riuscita, usa la stessa password qui.</p><p class="tiny">La password resta in memoria durante questa sessione. Se la perdi, lo storico cifrato non è recuperabile. Prima di attivare la raccolta completa verifica le condizioni d’uso del provider. Non è stato attivato alcun abbonamento.</p>');}
 function unlockForm(){if(!publicMarket.private_available){vaultHelp();return;}dialog('<h2>Sblocca archivio prezzi</h2><p class="muted">Usa la passphrase impostata nel secret GitHub. Non viene inviata al server né salvata sul dispositivo.</p><form id="vault-form" class="form-grid"><div class="field span2"><label for="vault-pass">Passphrase archivio</label><input id="vault-pass" name="passphrase" type="password" minlength="20" maxlength="256" required autocomplete="off"></div><button class="primary span2" type="submit">Sblocca</button></form>');}
-function lockVault(){vaultGeneration++;vaultPassphrase="";market=publicMarket;catalog=baseCatalog;backResult=[];rebuild();render();}
+function lockVault(){vaultGeneration++;vaultPassphrase="";researchWatch=null;market=publicMarket;catalog=baseCatalog;backResult=[];rebuild();render();}
 async function readPrivate(passphrase,generation){
  const r=await fetch("market.sealed.json",{cache:"no-cache"});if(!r.ok)throw Error("Archivio non disponibile");
  const d=await ETFVault.open(await r.json(),passphrase);
@@ -323,10 +394,22 @@ async function readPrivate(passphrase,generation){
  if(r.headers.get("X-Offline")==="1"||d.updated_at!==publicMarket.updated_at||publicMarket.offline)d.funds=d.funds.map(f=>({...f,status:"stale"}));
  catalog=Array.isArray(d.catalog)?d.catalog:baseCatalog;market={...d,private_available:true};return true;
 }
+async function readSectorWatch(passphrase,generation){
+ if(!sparceroStatus?.watch_available){if(generation===vaultGeneration)researchWatch=null;return false;}
+ const r=await fetch("booster-watch.sealed.json",{cache:"no-cache"});if(!r.ok)throw Error("Radar non disponibile");
+ const d=await ETFVault.open(await r.json(),passphrase);
+ if(generation!==vaultGeneration)return false;
+ if(d.kind!=="booster-sector-watch"||d.operational!==false||d.updated_at!==sparceroStatus.watch_updated_at||!Array.isArray(d.funds))throw Error("Radar non sincronizzato");
+ researchWatch={...d,offline:r.headers.get("X-Offline")==="1"||sparceroStatus.offline};return true;
+}
 async function unlockVault(passphrase){const generation=++vaultGeneration;try{
- if(!await readPrivate(passphrase,generation))return;
+ const legacy=await readPrivate(passphrase,generation).catch(()=>false);
+ const radar=await readSectorWatch(passphrase,generation).catch(()=>{if(generation===vaultGeneration)researchWatch=null;return false;});
+ if(generation!==vaultGeneration)return;
+ if(!legacy&&!radar)throw Error("Nessun archivio sbloccabile");
+
  vaultPassphrase=passphrase;closeDialog();rebuild();render();toast("Archivio sbloccato in questa sessione.");
- }catch{if(generation===vaultGeneration){vaultPassphrase="";market=publicMarket;catalog=baseCatalog;rebuild();render();toast("Sblocco non riuscito: verifica password e disponibilità dell’archivio.");}}}
+ }catch{if(generation===vaultGeneration){vaultPassphrase="";researchWatch=null;market=publicMarket;catalog=baseCatalog;rebuild();render();toast("Sblocco non riuscito: verifica password e disponibilità dell’archivio.");}}}
 async function refresh(){
  feedPolicy={state:"awaiting_authorization"};
  try{const r=await fetch("sparcero-status.json",{cache:"no-cache"});if(!r.ok)throw Error();const d=await r.json();if(d.schema!==1||d.provider!=="Sparcero"||d.collection_mode!=="raw_research_archive"||d.operational!==false)throw Error();sparceroStatus={...d,offline:r.headers.get("X-Offline")==="1"};}catch{if(sparceroStatus)sparceroStatus={...sparceroStatus,offline:true};}
@@ -338,8 +421,9 @@ async function refresh(){
  try{const r=await fetch("market.json",{cache:"no-cache"});if(!r.ok)throw Error();const d=await r.json();if(d.schema!==1||d.project!=="etf-scanner"||!Array.isArray(d.funds)||!Array.isArray(d.attempts))throw Error();
   // Legacy public snapshots are intentionally not loaded by the private-data UI.
   publicMarket={...d,funds:[],offline:r.headers.get("X-Offline")==="1"};market=publicMarket;
-  if(vaultPassphrase&&publicMarket.private_available){const gen=vaultGeneration;try{await readPrivate(vaultPassphrase,gen);}catch{if(gen===vaultGeneration){vaultPassphrase="";toast("Archivio privato non disponibile. Sbloccalo di nuovo.");}}}
+  if(vaultPassphrase&&publicMarket.private_available){const gen=vaultGeneration;try{await readPrivate(vaultPassphrase,gen);}catch{if(gen===vaultGeneration){toast("Archivio precedente non disponibile; verifica separata del radar.");}}}
  }catch{toast("Diagnostica non disponibile. Nessun segnale nuovo.");publicMarket={...publicMarket,offline:true};market={...market,funds:market.funds.map(f=>({...f,status:"stale"}))};}
+ if(vaultPassphrase){const gen=vaultGeneration;try{await readSectorWatch(vaultPassphrase,gen);}catch{if(gen===vaultGeneration)researchWatch=null;}}
  rebuild();render();}
 
 function exportSymbols(){const universe=state.holdings.map(h=>h.symbol).filter(s=>!/^DEMO-/.test(s)&&!(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(s)));if(!universe.length){toast("Nessun ticker reale esportabile.");return;}download("etf-universe-tickers.txt",universe.join(","),"text/plain");}
@@ -370,6 +454,8 @@ document.addEventListener("click",async ev=>{
  if(a==="lock")lockVault();
  
  if(a==="refresh")await refresh();
+ if(a==="sectorDetails")sectorDetails(v);
+ if(a==="sectorMore"){sectorShown+=12;render();}
  if(a==="virtualView")changeTab("virtual");
  if(a==="virtualExport"){const book=virtualBook();if(book)download("etf-boost-virtual-"+(demoMode?"demo":"paper")+".json",{project:"etf-scanner",simulation:book});}
  if(a==="record")record();
@@ -435,3 +521,12 @@ refresh();
 
 document.addEventListener("submit",ev=>{if(ev.target.id!=="universe-search")return;ev.preventDefault();universeQuery=String(new FormData(ev.target).get("query")||"").slice(0,100);universePage=0;render();view.querySelector(".boost-diagnostics")?.setAttribute("open","");view.querySelector("#universe-diagnostic")?.setAttribute("open","");});
 
+
+document.addEventListener("submit",ev=>{
+ const f=ev.target;if(!["sector-search","sector-scenario-form"].includes(f.id))return;ev.preventDefault();const d=new FormData(f);
+ if(f.id==="sector-search"){sectorQuery=String(d.get("query")||"").slice(0,100);sectorShown=12;render();return;}
+ const k=String(d.get("key")),r=researchWatch?.funds.find(x=>x.id===k),entry=Number(d.get("entry")),target=Number(d.get("target")),trail=Number(d.get("trail"));
+ if(!r||!vaultPassphrase||!Number.isFinite(entry)||entry<=0||entry>10000000||![30,40,50].includes(target)||!Number.isFinite(trail)||trail<1||trail>50)return;
+ try{const x=scenarioStore();x[k]={entry,target,trail};localStorage.setItem(KEY+"-sector-scenarios",JSON.stringify(x));}catch{toast("Impossibile salvare scenario");return;}
+ $("#dialog-content").innerHTML="";closeDialog();sectorDetails(k);
+});

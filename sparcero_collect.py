@@ -40,6 +40,9 @@ def read_policy(path=POLICY):
         p.get("provider") != "Sparcero MiFID II" or p.get("licence") != LICENCE or
         p.get("api_documentation") != DOCS or p.get("raw_only") is not True or
         p.get("purpose") != "personal non-commercial research, free of charge" or
+        p.get("strategy") != "sector_dynamic" or
+        type(p.get("dynamic_limit")) is not int or not 1 <= p["dynamic_limit"] <= 150 or
+        p.get("watch_horizon_days") != 180 or
         type(p.get("batch_target")) is not int or not 1 <= p["batch_target"] <= MAX_BATCH):
         raise ValueError("Sparcero policy disabled or invalid")
     return p
@@ -254,7 +257,8 @@ def main():
         # The catalogue is reference data; no Yahoo requests and no reference rows published.
         seed = json.loads(SEED.read_text())
         config, catalogue = import_xetra(args.catalog_file.read_bytes() if args.catalog_file else download(), seed, now.date())
-        result = run(phrase, api, config, catalogue, now, policy)
+        from sector_strategy import run_sector
+        result = run_sector(phrase, api, config, catalogue, now, policy)
         print(json.dumps(result, ensure_ascii=False) if result else "No eligible batch; no changes")
         return 0
     except Exception:

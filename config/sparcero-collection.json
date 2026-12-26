@@ -8,5 +8,8 @@
   "reviewed_on": "2026-12-26",
   "batch_target": 60,
   "runs_per_day": 4,
-  "raw_only": true
+  "raw_only": true,
+  "strategy": "sector_dynamic",
+  "dynamic_limit": 150,
+  "watch_horizon_days": 180
 }
