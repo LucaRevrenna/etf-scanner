@@ -84,11 +84,18 @@ test("radar settoriale: cifrato, osservazioni e scenari non operativi",()=>{
 test("radar: tre sole schede nella vista principale; lista completa richiudibile",()=>{
  vm.runInContext(`demoMode=false;vaultPassphrase="synthetic";const topNow=new Date().toISOString();
  sparceroStatus={strategy:"sector_dynamic",state:"active",operational:false,watch_updated_at:topNow,updated_at:topNow,watch_available:true};
- researchWatch={source_quality:"research_only",operational:false,cutoff:"2026-12-25",updated_at:topNow,active_watch:5,sectors:[],funds:Array.from({length:5},(_,i)=>({id:"test"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",first_observed_at:topNow,latest:"2026-12-23",quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}}))};changeTab("scanner")`,ctx);
+ researchWatch={source_quality:"research_only",operational:false,cutoff:"2026-12-25",updated_at:topNow,active_watch:5,sectors:[{name:"Energia",r5:6,r20:15,acc:12,count:1,hype:1,recoveries:0},{name:"Difesa",r5:1,r20:5,acc:3,count:1,hype:0,recoveries:1},{name:"Spazio",r5:3,r20:6,acc:7,count:1,hype:1,recoveries:0},{name:"Robotica",r5:-2,r20:-4,acc:2,count:1,hype:0,recoveries:0}],funds:Array.from({length:5},(_,i)=>({id:"test"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",first_observed_at:topNow,latest:"2026-12-23",quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}}))};changeTab("scanner")`,ctx);
  const html=el("#view").innerHTML,main=html.split('<details id="sector-explore"')[0];
  assert.equal((main.match(/top3-card/g)||[]).length,3);assert(!main.includes("FAKE3"));assert(!main.includes("FAKE4"));
  assert(main.includes("Probabilità +30%"));assert(main.includes("Probabilità +50%"));assert(main.includes("N/D"));
  assert(html.includes('<details id="sector-explore" class="panel">'));assert(html.includes("FAKE4"));
+ assert.equal((main.match(/theme-card/g)||[]).length,3);assert.equal((main.match(/research-gauge/g)||[]).length,6);
+ assert(main.includes("Analisi e catalizzatori"));assert(main.includes("Voto tecnico"));
+ const table=html.split('<details id="sector-explore"')[1].split('</table>')[0];
+ assert(table.indexOf("Robotica")<table.indexOf("Difesa"));assert(table.indexOf("Difesa")<table.indexOf("Spazio"));assert(table.indexOf("Spazio")<table.indexOf("Energia"));
+ assert(vm.runInContext('sectorContext("Spazio",researchWatch)',ctx).includes("ipotesi di ricerca"));
+ assert(!vm.runInContext('sectorContext("Spazio",researchWatch)',ctx).includes("notizia confermata"));
+ 
  vm.runInContext("sparceroStatus.offline=true;render()",ctx);
  assert.equal((el("#view").innerHTML.match(/top3-card/g)||[]).length,0);
  vm.runInContext("sparceroStatus=null;researchWatch=null;vaultPassphrase=''",ctx);

@@ -102,3 +102,12 @@ Vista di ricerca ridotta a tre schede usando `docs/boost-filters.js` e
 `docs/app.js`; ranking esclusivamente tecnico, nessuna probabilità attribuita.
 Raccolta e archivio invariati, lista completa espandibile. Nessuna modifica
 al PRE-PUMP o al simulatore.
+
+
+### 26/12/2026 — gauge e valutazioni settoriali
+
+Estensione del triage `researchTop3` ai voti degli ETF per tutti i candidati
+con dati, classifica settori autonoma, lancette e schede con motivazioni
+osservate e ipotesi di catalizzatori. Ordinamento della sola tabella dei settori,
+non del piano di raccolta. Nessuna nuova fonte non autorizzata, nessuna
+probabilità attribuita e nessuna modifica a PRE-PUMP.

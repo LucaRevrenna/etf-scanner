@@ -166,3 +166,25 @@ test("radar top 3: priorità tecnica deterministica, non probabilità, filtri e 
  assert.equal(B.researchTop3(snapshot,{...status,watch_updated_at:"different"},now).rows.length,0);
  assert.equal(B.researchTop3({...snapshot,offline:true},status,now).rows.length,0);
 });
+
+test("voti 1–10 per ETF anche fuori top 3, top settori, niente stime per dati invalidi",()=>{
+ const B=require("../docs/boost-filters.js"),now=Date.parse("2026-12-26T16:00:00Z");
+ const dt=new Date(now).toISOString(),date="2026-12-23";
+ const sectors=[{name:"A",r5:1,r20:2,acc:3,count:2,hype:1,recoveries:0},{name:"B",r5:7,r20:19,acc:18,count:2,hype:1,recoveries:1},{name:"C",r5:4,r20:10,acc:9,count:1,hype:1,recoveries:0},{name:"D",r5:-2,r20:-10,acc:4,count:1,hype:0,recoveries:0},{name:"E",r5:2,r20:6,acc:6,count:1,hype:1,recoveries:0}];
+ const fund=(id,r5,more={})=>({id,symbol:id,isin:"synthetic"+id,theme:"B",first_observed_at:dt,latest:date,quality:{large_raw_moves:0},metrics:{date,r5,r20:10,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,spike:{change:12},overextended:false,...more}});
+ const funds=[fund("A",10),fund("B",8),fund("C",6),fund("D",4),fund("weak",-5,{hype:false,volatility:10}),{...fund("invalid",12),quality:{large_raw_moves:2}}];
+ const snapshot={updated_at:dt,cutoff:"2026-12-25",operational:false,source_quality:"research_only",funds,sectors};
+ const status={strategy:"sector_dynamic",operational:false,state:"active",watch_updated_at:dt};
+ const out=B.researchTop3(snapshot,status,now);
+ assert.deepEqual(out.rows.map(x=>x.fund.id),["A","B","C"]);
+ assert(out.ratings.has("weak"));assert(!out.ratings.get("weak").eligible);assert(!out.ratings.has("invalid"));
+ for(const rating of out.ratings.values()){assert(rating.vote>=1&&rating.vote<=10);assert.equal(rating.prob30,null);assert.equal(rating.prob50,null);}
+ assert.deepEqual(out.sectorRows.map(x=>x.sector.name),["B","C","E"]);
+ assert.deepEqual(B.sectorSort(sectors).map(x=>x.name),["D","A","E","C","B"]);
+ assert.equal(sectors[0].name,"A");
+ assert.equal(out.sectorRatings.size,5);assert.equal(out.probabilityValidated,false);
+ assert.equal(B.researchTop3(snapshot,{...status,offline:true},now).ratings.size,0);
+ assert.equal(B.researchTop3(snapshot,{...status,offline:true},now).sectorRows.length,0);
+ assert.equal(Object.values(B.RESEARCH_WEIGHTS).reduce((a,b)=>a+b),100);
+ assert.equal(Object.values(B.SECTOR_WEIGHTS).reduce((a,b)=>a+b),100);
+});

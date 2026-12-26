@@ -151,9 +151,42 @@ function replay(E,snapshot,{demo=false,commission={rate:.0019,min:2.95,max:19}}=
  }
  return {dates,start,end,rows:rows.map(row=>({...row,old:{...row.old,mean:row.old.count?row.old.sum/row.old.count:null,winRate:row.old.count?100*row.old.wins/row.old.count:null},new:{...row.new,mean:row.new.count?row.new.sum/row.new.count:null,winRate:row.new.count?100*row.new.wins/row.new.count:null}}))};
 }
-// Sector radar research triage, not a financial model or probability.
-// The 40-session target is a research specification only; raw data do not
-// support calibrated target-before-stop estimates. Never fill weak slots.
+// Sector radar: bounded technical prioritization, not a financial model or probability.
+const RESEARCH_WEIGHTS=Object.freeze({momentum:25,acceleration:20,volumes:15,amplitude:15,sector:10,pattern:10,liquidity:5});
+const SECTOR_WEIGHTS=Object.freeze({momentum:35,trend:25,acceleration:30,patterns:10});
+const cap=(v,l,h)=>Math.max(l,Math.min(h,v));
+const unit=(v,max)=>cap(v/max,0,1);
+const toVote=points=>Math.round((1+9*cap(points,0,100)/100)*10)/10;
+const sectorSort=rows=>[...(rows||[])].sort((a,b)=>(Number.isFinite(a.r5)?a.r5:Infinity)-(Number.isFinite(b.r5)?b.r5:Infinity)||String(a.name).localeCompare(String(b.name),"it"));
+function sectorRating(r){
+ if(!r||![r.r5,r.r20,r.acc,r.count,r.hype,r.recoveries].every(Number.isFinite)||r.count<1)return null;
+ const components={momentum:35*unit(r.r5,8),trend:25*unit(r.r20,20),acceleration:30*unit(r.acc,20),patterns:10*unit((r.hype+r.recoveries)/r.count,1)};
+ const points=Object.values(components).reduce((a,b)=>a+b,0);
+ return {points,vote:toVote(points),components,eligible:r.r5>0&&(r.acc>0||r.hype>0||r.recoveries>0)};
+}
+function etfResearchRating(r,sectors){
+ const m=r.metrics,quality=r.quality;
+ if(r.archived||!m||!quality||quality.large_raw_moves!==0||r.latest!==m.date||!r.latest||
+  ![m.r5,m.r20,m.acc,m.rvol,m.volatility,m.turnover,m.drawdown].every(Number.isFinite)||
+  m.rvol<=0||typeof m.overextended!=="boolean")return null;
+ const spike=Number.isFinite(m.spike?.change)&&m.spike.change>=10?m.spike.change:0;
+ const theme=sectors.get(r.theme);
+ const thematic=sectorRating(theme);
+ const components={
+  momentum:15*unit(m.r5,10)+10*unit(m.r20,20),
+  acceleration:20*unit(m.acc,20),
+  volumes:15*unit(m.rvol-1,1),
+  amplitude:10*unit(spike,20)+5*unit(m.volatility-25,25),
+  sector:thematic?10*unit(thematic.points,100):0,
+  pattern:m.hype===true||m.recovery===true?10:m.r5>=5?5:0,
+  liquidity:5*unit(Math.log10(Math.max(1,m.turnover)/50000),1)
+ };
+ const risk=6*unit(m.volatility-65,60)+5*unit(-m.drawdown-25,50)+(m.overextended?4:0);
+ const points=cap(Object.values(components).reduce((a,b)=>a+b,0)-risk,0,100);
+ const eligible=Boolean(r.first_observed_at&&r.isin&&m.turnover>=50000&&m.r5>0&&!m.overextended&&
+  (m.hype===true||m.recovery===true||m.r5>=5)&&m.volatility>=25&&(spike||m.volatility>=35));
+ return {fund:r,score:points,vote:toVote(points),components,risk,eligible,prob30:null,prob50:null,sectorEvidence:!!thematic};
+}
 function researchTop3(snapshot,status,now=Date.now()){
  const blocked=!snapshot||snapshot.operational!==false||snapshot.source_quality!=="research_only"||
   !status||status.strategy!=="sector_dynamic"||status.state!=="active"||
@@ -163,42 +196,26 @@ function researchTop3(snapshot,status,now=Date.now()){
   Date.parse(snapshot.updated_at)>now+60000||
   now-Date.parse(snapshot.updated_at)>18*3600000||
   Boolean(status.provider_guard);
- const result={horizonSessions:40,targets:[30,50],probabilityValidated:false,blocked:!!blocked,rows:[]};
+ const result={horizonSessions:40,targets:[30,50],probabilityValidated:false,blocked:!!blocked,rows:[],ratings:new Map(),sectorRatings:new Map(),sectorRows:[]};
  if(blocked)return result;
- const cap=(v,l,h)=>Math.max(l,Math.min(h,v)),rows=[];
  const sectors=new Map((snapshot.sectors||[]).map(x=>[x.name,x]));
+ for(const r of sectors.values()){
+  const rating=sectorRating(r);if(rating)result.sectorRatings.set(r.name,rating);
+ }
+ result.sectorRows=[...sectors.values()].map(sector=>({sector,rating:result.sectorRatings.get(sector.name)})).filter(x=>x.rating?.eligible)
+  .sort((a,b)=>b.rating.points-a.rating.points||a.sector.name.localeCompare(b.sector.name,"it")).slice(0,3);
+ const rows=[];
  for(const r of snapshot.funds||[]){
-  const m=r.metrics,quality=r.quality;
-  if(r.archived||!r.first_observed_at||!r.isin||!m||!quality||quality.large_raw_moves!==0||
-   r.latest!==m.date||!r.latest||r.latest>snapshot.cutoff||
-   ![m.r5,m.r20,m.acc,m.rvol,m.volatility,m.turnover,m.drawdown].every(Number.isFinite)||
-   m.turnover<50000||m.r5<=0||m.rvol<=0||m.overextended!==false||
-   !(m.hype===true||m.recovery===true||m.r5>=5))continue;
-  const spike=Number.isFinite(m.spike?.change)&&m.spike.change>=10?m.spike.change:0;
-  // Require real historical amplitude as a triage criterion, not a prediction.
-  if(m.volatility<25||(!spike&&m.volatility<35))continue;
-  const theme=sectors.get(r.theme);
-  const themeSupport=theme&&Number.isFinite(theme.r5)&&Number.isFinite(theme.acc)?
-   cap(theme.r5,0,6)*.5+cap(theme.acc,0,8)*.25:0;
-  // Bounded point weights: no percentage or prediction is exposed to user.
-  const momentum=cap(m.r5,0,12)*2+cap(m.acc,0,20)*1.5;
-  const volume=cap(m.rvol-1,0,1.5)*12;
-  const amplitude=cap(spike,0,25)*.5;
-  const pattern=(m.hype===true?8:0)+(m.recovery===true?8:0);
-  const risk=cap(m.volatility-65,0,80)*.2+cap(-m.drawdown-25,0,60)*.15;
-  const score=momentum+volume+amplitude+pattern+themeSupport-risk;
-  const reasons=[];
-  if(m.hype)reasons.push("Momentum in accelerazione");
-  if(m.recovery)reasons.push("Recupero tecnico");
-  if(m.r5>=5)reasons.push("Rialzo recente");
-  if(m.rvol>=1.15)reasons.push("Volumi in aumento");
-  if(spike)reasons.push("Scatto recente ≥10%");
-  rows.push({fund:r,score,reasons,prob30:null,prob50:null});
+  if(!r.latest||r.latest>snapshot.cutoff)continue;
+  const rating=etfResearchRating(r,sectors);
+  if(!rating)continue;
+  result.ratings.set(r.id,rating);
+  if(rating.eligible)rows.push(rating);
  }
  rows.sort((a,b)=>b.score-a.score||String(a.fund.id).localeCompare(String(b.fund.id)));
  const seen=new Set();
  for(const x of rows){if(seen.has(x.fund.isin))continue;seen.add(x.fund.isin);result.rows.push(x);if(result.rows.length===3)break;}
  return result;
 }
-return {RULES,evidenceFields,safeEvidence,evidenceStatus,technical,techReasons,screen,portfolioContext,replay,researchTop3};
+return {RULES,evidenceFields,safeEvidence,evidenceStatus,technical,techReasons,screen,portfolioContext,replay,researchTop3,sectorSort,RESEARCH_WEIGHTS,SECTOR_WEIGHTS};
 });

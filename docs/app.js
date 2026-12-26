@@ -262,20 +262,107 @@ function sectorScenario(r){
  '<form id="sector-scenario-form" class="form-grid"><input type="hidden" name="key" value="'+esc(r.id)+'"><div class="field"><label>Prezzo di riferimento scenario (€)</label><input name="entry" type="number" min="0.0001" max="10000000" step="any" value="'+(Number.isFinite(base)?base.toFixed(4):"")+'" required></div><div class="field"><label>Obiettivo</label><select name="target">'+[30,40,50].map(n=>'<option value="'+n+'" '+(n===target?"selected":"")+'>'+n+'%</option>').join("")+'</select></div><div class="field"><label>Trailing esemplificativo (%)</label><input name="trail" type="number" min="1" max="50" step=".1" value="'+trail+'" required></div><button type="submit" class="outline">Ricalcola scenario</button></form>'+
  '<div class="fund-metrics"><div><span>Obiettivo teorico</span><b>'+money(Number.isFinite(base)?base*(1+target/100):null)+'</b></div><div><span>Trailing sul radar</span><b>'+money(trailLevel)+'</b></div><div><span>Segnale di uscita</span><b>Non validato</b></div><div><span>Ingresso</span><b>Non validato</b></div></div><p class="tiny">Alternativa da testare: uscita per deterioramento del catalizzatore, obiettivi parziali o stop proporzionato alla volatilità. Prezzo di uscita non garantito.</p></div>';
 }
+function researchGauge(rating){
+ const vote=rating&&Number.isFinite(rating.vote)?Math.max(1,Math.min(10,rating.vote)):null;
+ const xy=(angle,r)=>{const a=angle*Math.PI/180;return [+(100+r*Math.cos(a)).toFixed(2),+(82-r*Math.sin(a)).toFixed(2)];};
+ const arc=(a,b)=>{const p=xy(a,64),q=xy(b,64);return "M "+p.join(" ")+" A 64 64 0 0 1 "+q.join(" ");};
+ const colors=["#bc5e57","#cfa36a","#a7a69d","#80a98b","#287d62"];
+ const tracks=colors.map((c,i)=>'<path d="'+arc(178-i*36,146-i*36)+'" stroke="'+(vote===null?"#c9d1cf":c)+'" stroke-width="13" fill="none" stroke-linecap="round"/>').join("");
+ const end=vote===null?null:xy(180-(vote-1)*180/9,52);
+ const label=vote===null?"N/D":number(vote,1)+" / 10";
+ const band=vote===null?"Dati non sufficienti":vote>=8?"Potenziale tecnico elevato":vote>=6?"Potenziale tecnico discreto":vote>=4?"Potenziale tecnico moderato":"Potenziale tecnico debole";
+ return '<div class="research-gauge"><svg viewBox="0 0 200 101" role="img" aria-label="'+esc("Voto tecnico "+label)+'">'+tracks+(end?'<line x1="100" y1="82" x2="'+end[0]+'" y2="'+end[1]+'" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><circle cx="100" cy="82" r="5" fill="currentColor"/>':'')+'<text x="23" y="98" font-size="10" text-anchor="middle" fill="currentColor">1</text><text x="177" y="98" font-size="10" text-anchor="middle" fill="currentColor">10</text></svg><strong class="gauge-value">'+esc(label)+'</strong><span class="tiny">'+esc(band)+'</span></div>';
+}
+function etfThesis(r,rating){
+ if(!rating)return "Dati aggiornati o qualità insufficiente: nessuna tesi tecnica di ingresso valutabile.";
+ const m=r.metrics,positive=[];
+ if(m.recovery)positive.push("recupero dopo una fase di debolezza");
+ if(m.r5>0)positive.push("ultime 5 sedute "+percent(m.r5));
+ if(m.acc>0)positive.push("accelerazione "+number(m.acc,1)+" p.p.");
+ if(m.rvol>=1.15)positive.push("volumi "+number(m.rvol,2)+"×");
+ if(m.spike?.change>=10)positive.push("scatto recente "+percent(m.spike.change));
+ const why=positive.length?"Elementi favorevoli: "+positive.slice(0,3).join(", ")+".":"Non emergono sufficienti conferme tecniche di crescita.";
+ const risks=[];
+ if(m.overextended)risks.push("prezzo già molto esteso");
+ if(m.turnover<50000)risks.push("controvalore basso");
+ if(m.volatility>=65)risks.push("volatilità elevata");
+ if(m.r5<=0)risks.push("rialzo non confermato");
+ if(!risks.length)risks.push("volatilità annualizzata "+percent(m.volatility));
+ return why+" Rischio: "+risks.slice(0,2).join(", ")+". "+(!rating.sectorEvidence?"Dati settoriali non completi. ":"")+"Catalizzatori specifici non verificati.";
+}
+const THEME_DRIVERS={
+ "Difesa":["Nuovi contratti, programmi di spesa e bilanci per la difesa.","defen[cs]e|military|aerospace"],
+ "Uranio":["Domanda dei reattori, nuovi contratti di fornitura e offerta mineraria.","uranium|nuclear"],
+ "Semiconduttori":["Ordini di chip, investimenti in fabbriche e domanda di data center.","semiconductor|chip|data cent"],
+ "Cybersecurity":["Budget per sicurezza informatica, obblighi normativi e nuovi contratti.","cyber|digital security"],
+ "Intelligenza artificiale":["Investimenti in infrastrutture AI, domanda di calcolo e monetizzazione.","artificial intelligence|data cent|\\bAI\\b"],
+ "Quantum computing":["Progressi tecnologici verificati, contratti commerciali e finanziamenti.","quantum"],
+ "Biotecnologie":["Risultati clinici, decisioni regolatorie, partnership e finanziamenti.","biotech|pharma|clinical"],
+ "Energia pulita":["Incentivi, nuovi progetti, costo dei finanziamenti e domanda elettrica.","renewable|clean energy|solar|hydrogen"],
+ "Energia":["Domanda e offerta delle materie prime energetiche, investimenti e margini.","oil|gas|energy"],
+ "Minatori oro":["Prezzo dell’oro, costi estrattivi e tassi reali.","gold|real rates"],
+ "Minatori rame":["Domanda industriale, elettrificazione e offerta di rame.","copper"],
+ "Minatori argento":["Domanda industriale e finanziaria di argento, costi estrattivi.","silver"],
+ "Terre rare":["Vincoli di offerta, domanda industriale e politiche sulle materie prime.","rare earth|critical mineral"],
+ "Litio e batterie":["Prezzi del litio, domanda di batterie e capacità produttiva.","lithium|battery|batteries"],
+ "Spazio":["Nuovi contratti, missioni e crescita dei ricavi commerciali.","space|satellite|launch"],
+ "Robotica":["Ordini industriali, automazione e investimenti produttivi.","robot|automation"],
+ "Infrastrutture digitali":["Capex nei data center, domanda di capacità e vincoli energetici.","data cent|digital infrastructure"],
+ "Infrastrutture":["Piani infrastrutturali, assegnazioni di appalti e costo del capitale.","infrastructure"],
+ "Cloud":["Spesa IT, crescita dei servizi cloud e margini.","cloud"],
+ "Sanità":["Risultati aziendali, approvazioni regolatorie e politiche sanitarie.","health|pharma"],
+ "Finanziari":["Curva dei tassi, margini bancari e qualità del credito.","bank|credit|interest rate"],
+ "Industriali":["Ordini, produzione, investimenti e ciclo industriale.","industrial|manufacturing"],
+ "Acqua":["Investimenti nelle reti, regolazione e spesa per infrastrutture idriche.","water"],
+ "Tecnologia / Nasdaq":["Risultati delle maggiori società tecnologiche, capex e costo del capitale.","technology|artificial intelligence|interest rate"],
+ "USA":["Utili societari, politica monetaria e dati macroeconomici USA.","federal reserve|fomc|united states|interest rate"],
+ "Europa":["Utili, politica monetaria BCE, domanda e investimenti in Europa.","euro area|european|ECB"],
+ "USA small cap":["Costo del credito, domanda domestica e utili delle piccole imprese.","small cap|federal reserve|credit"],
+ "Europa small cap":["Costo del credito, ripresa della domanda europea e utili delle piccole imprese.","small cap|euro area|credit"],
+ "Emergenti":["Dinamica del dollaro, flussi, crescita e politiche monetarie locali.","emerging market|dollar"],
+ "Emergenti ex Cina":["Dinamica del dollaro, crescita e politiche monetarie locali.","emerging market|dollar"],
+ "India":["Crescita, utili, credito e decisioni della banca centrale indiana.","india"],
+ "Taiwan":["Domanda tecnologica globale, esportazioni e rischi geopolitici.","taiwan|semiconductor"],
+ "Giappone":["Yen, utili, domanda globale e politica monetaria giapponese.","japan|yen"],
+ "Corea del Sud":["Esportazioni tecnologiche, valuta e ciclo industriale.","korea|semiconductor"],
+ "Brasile":["Materia prime, tassi locali, valuta e crescita economica.","brazil"],
+ "Messico":["Ciclo industriale nordamericano, investimenti e politiche commerciali.","mexico"],
+ "Vietnam":["Esportazioni, investimenti produttivi, credito e crescita interna.","vietnam"]
+};
+function sectorContext(theme,snapshot){
+ const rule=THEME_DRIVERS[theme],pattern=rule?new RegExp(rule[1],"i"):null;
+ const links=(snapshot?.news?.items||[]).filter(n=>pattern?.test(n.title||"")).slice(0,3).map(n=>{
+  try{const u=new URL(n.url);if(u.protocol!=="https:"||!["www.ecb.europa.eu","www.federalreserve.gov"].includes(u.hostname))return "";return '<p class="tiny"><b>'+esc(n.source)+'</b> · '+esc(n.published_at?.slice(0,10))+' · <a href="'+esc(u.href)+'" target="_blank" rel="noopener noreferrer">'+esc(n.title)+'</a></p>';}catch{return "";}
+ }).filter(Boolean);
+ return '<h3>Catalizzatori da verificare</h3><p>'+esc(rule?rule[0]:"Utili, domanda, investimenti, cambiamenti normativi e notizie specifiche del settore.")+'</p><p class="tiny">Sono ipotesi di ricerca, non eventi accertati. Il feed settoriale e i fondamentali non sono ancora integrati.</p><h3>Notizie disponibili</h3>'+(links.length?links.join("")+'<p class="tiny">Titoli di contesto associati per parola chiave; il loro impatto sul settore non è dimostrato.</p>':'<p class="tiny">Nessun titolo pertinente nel feed macro BCE/Fed. Nessun catalizzatore fondamentale confermato.</p>');
+}
+function sectorMotivation(sec,rating){
+ if(!rating)return "Dati non sufficienti per una valutazione tecnica attuale.";
+ const s="Proxy "+number(sec.count,0)+": rendimento 5 sedute "+percent(sec.r5)+", 20 sedute "+percent(sec.r20)+"; accelerazione "+number(sec.acc,1)+" p.p.";
+ const signals=sec.recoveries>0?number(sec.recoveries,0)+" proxy in recupero tecnico.":sec.hype>0?number(sec.hype,0)+" proxy in momentum.":"Nessun pattern confermato nei proxy.";
+ return s+" "+signals+" Non è una misura dei fondamentali o della probabilità di crescita.";
+}
+function themeDetails(theme){
+ if(!researchWatch||!vaultPassphrase||demoMode)return;
+ const sec=researchWatch.sectors?.find(x=>x.name===theme);if(!sec)return;
+ const rating=B.researchTop3(researchWatch,sparceroStatus).sectorRatings.get(theme);
+ dialog('<h2>'+esc(theme)+'</h2><p class="muted">Analisi settoriale · 40 sedute</p>'+researchGauge(rating)+'<h3>Motivazione del voto</h3><p>'+esc(sectorMotivation(sec,rating))+'</p>'+sectorContext(theme,researchWatch)+'<p class="tiny">Voto tecnico, non probabilità. Pesi: rendimento a 5 sedute 35%, 20 sedute 25%, accelerazione 30%, pattern dei proxy 10%. I proxy non misurano il flusso di capitali o la composizione delle imprese.</p>');
+}
 function sectorDetails(id){
  if(!researchWatch||!vaultPassphrase||demoMode)return;
  const r=researchWatch.funds.find(x=>x.id===id);if(!r)return;
- const m=r.metrics||{},since=r.chart?.at(-1)?.r;
+ const m=r.metrics||{},since=r.chart?.at(-1)?.r,rating=B.researchTop3(researchWatch,sparceroStatus).ratings.get(r.id);
  dialog('<h2>'+esc(r.symbol)+' · '+esc(r.name)+'</h2><p class="muted">'+esc(r.isin)+' · '+esc(r.mic)+' · '+esc(r.theme)+' · '+(r.classification==="name_hypothesis"?"Tema ipotizzato dal nome, UCITS e Fineco da verificare":"Categoria di catalogo")+'</p><div class="row split">'+tag({key:"watch",label:r.state})+'<b>'+money(r.close)+' · '+esc(r.latest||"—")+'</b></div>'+
+ researchGauge(rating)+'<h3>Tesi tecnica di ingresso</h3><p>'+esc(etfThesis(r,rating))+'</p><p class="tiny">Voto 1–10: priorità tecnica, non probabilità di raggiungere +30% o +50%.</p><details class="panel"><summary>Pesi del voto</summary><p class="tiny">Momentum 25%, accelerazione 20%, volumi 15%, ampiezza 15%, forza del settore 10%, pattern 10%, liquidità 5%. Penalità fino a 15 punti per volatilità, drawdown ed estensione. Dati di tema mancanti non producono punti.</p></details>'+
  '<div class="stats">'+stat("Dalla prima osservazione",percent(since),r.first_observed_at?new Date(r.first_observed_at).toLocaleDateString("it-IT"):"Nessuna osservazione",color(since))+stat("5 sedute",percent(m.r5),"Prezzo non rettificato",color(m.r5))+'</div>'+sectorChart(r)+
  '<div class="fund-metrics"><div><span>Rialzo · 40 sedute</span><b>N/D</b></div><div><span>Ribasso · 40 sedute</span><b>N/D</b></div><div><span>+30% prima dello stop · 40 sedute</span><b>N/D</b></div><div><span>+50% prima dello stop · 40 sedute</span><b>N/D</b></div></div><p class="tiny">Probabilità non calcolabili: prezzi rettificati e validazione fuori campione mancanti. Non equivalgono a zero.</p>'+
  '<div class="fund-metrics">'+[["20 sedute",percent(m.r20)],["Accelerazione (p.p.)",number(m.acc)],["Volumi 5/20",Number.isFinite(m.rvol)?number(m.rvol,2)+"×":"—"],["Drawdown",percent(m.drawdown)],["Volatilità annualizzata",percent(m.volatility)],["Controvalore mediano",money(m.turnover)]].map(([l,v])=>'<div><span>'+esc(l)+'</span><b>'+esc(v)+'</b></div>').join("")+'</div>'+
  (m.spike?'<p class="tiny">Scatto grezzo massimo recente: '+percent(m.spike.change)+' dal '+esc(m.spike.from)+' al '+esc(m.spike.to)+'</p>':'')+
  sectorScenario(r)+'<p class="tiny">Notizie macro nella home; catalizzatori, fondamentali, sovrapposizioni, spread e corporate actions specifici non verificati. Non usare il radar come raccomandazione.</p>');
 }
-function sectorCard(r){
+function sectorCard(r,rating){
  const m=r.metrics||{},p=r.chart?.at(-1)?.r;
- return '<div class="fund-card sector-card"><div class="row split"><div><h3>'+esc(r.symbol)+'</h3><p class="tiny">'+esc(r.name)+' · '+esc(r.theme)+'</p></div>'+tag({key:"watch",label:r.state})+'</div><div class="fund-metrics"><div><span>5 sedute</span><b class="'+color(m.r5)+'">'+percent(m.r5)+'</b></div><div><span>Dal radar</span><b class="'+color(p)+'">'+percent(p)+'</b></div><div><span>Rialzo / ribasso</span><b>N/D</b></div><div><span>+30 / +50%</span><b>N/D</b></div></div><div class="row split"><span class="tiny">'+esc(r.latest||"Storico da acquisire")+' · '+(r.classification==="name_hypothesis"?"Tema da verificare":"Catalogo")+'</span>'+btn("sectorDetails","Apri scheda","outline small",r.id)+'</div></div>';
+ return '<div class="fund-card sector-card"><div class="row split"><div><h3>'+esc(r.symbol)+'</h3><p class="tiny">'+esc(r.name)+' · '+esc(r.theme)+'</p></div>'+tag({key:"watch",label:r.state})+'</div>'+researchGauge(rating)+'<p class="tiny">'+esc(etfThesis(r,rating))+'</p><div class="fund-metrics"><div><span>5 sedute</span><b class="'+color(m.r5)+'">'+percent(m.r5)+'</b></div><div><span>Dal radar</span><b class="'+color(p)+'">'+percent(p)+'</b></div><div><span>Rialzo / ribasso</span><b>N/D</b></div><div><span>+30 / +50%</span><b>N/D</b></div></div><div class="row split"><span class="tiny">'+esc(r.latest||"Storico da acquisire")+' · '+(r.classification==="name_hypothesis"?"Tema da verificare":"Catalogo")+'</span>'+btn("sectorDetails","Apri scheda","outline small",r.id)+'</div></div>';
 }
 function sectorResearchPage(){
  const r=researchWatch, s=sparceroStatus||{};
@@ -284,20 +371,22 @@ function sectorResearchPage(){
  const all=r.funds.filter(x=>!x.archived),query=sectorQuery.toUpperCase(),top=B.researchTop3(r,s);
  const filtered=all.filter(x=>!query||[x.symbol,x.isin,x.name,x.theme].some(v=>String(v||"").toUpperCase().includes(query)));
  const page=filtered.slice(0,sectorShown),news=r.news?.items||[],sources=r.news?.status||{},benchmark=r.market?.benchmark;
- const group=(title,rows)=>'<details class="panel"><summary>'+esc(title)+' ('+rows.length+')</summary>'+(rows.length?'<div class="cards">'+rows.slice(0,12).map(sectorCard).join("")+'</div>':'<p class="muted">Nessun candidato tecnico in questa categoria.</p>')+'</details>';
+ const group=(title,rows)=>'<details class="panel"><summary>'+esc(title)+' ('+rows.length+')</summary>'+(rows.length?'<div class="cards">'+rows.slice(0,12).map(f=>sectorCard(f,top.ratings.get(f.id))).join("")+'</div>':'<p class="muted">Nessun candidato tecnico in questa categoria.</p>')+'</details>';
  const topCards=top.rows.map((x,i)=>{
   const f=x.fund,m=f.metrics;
-  return '<div class="fund-card sector-card top3-card"><div class="row split"><div><h3>'+esc((i+1)+". "+f.symbol)+'</h3><p class="tiny">'+esc(f.name+" · "+f.theme)+'</p></div>'+tag({key:"watch",label:"Priorità tecnica"})+'</div><p class="tiny">'+esc(x.reasons.join(" · "))+'</p><div class="fund-metrics"><div><span>Probabilità +30%</span><b>N/D</b></div><div><span>Probabilità +50%</span><b>N/D</b></div><div><span>5 sedute</span><b class="'+color(m.r5)+'">'+percent(m.r5)+'</b></div><div><span>Volumi 5/20</span><b>'+number(m.rvol,2)+'×</b></div></div><div class="row split"><span class="tiny">'+esc(f.classification==="name_hypothesis"?"Tema, UCITS e Fineco da verificare":"Categoria di catalogo")+'</span>'+btn("sectorDetails","Apri scheda","outline small",f.id)+'</div></div>';
+  return '<div class="fund-card sector-card top3-card"><div class="row split"><div><h3>'+esc((i+1)+". "+f.symbol)+'</h3><p class="tiny">'+esc(f.name+" · "+f.theme)+'</p></div>'+tag({key:"watch",label:"Priorità tecnica"})+'</div>'+researchGauge(x)+'<p class="tiny">'+esc(etfThesis(f,x))+'</p><div class="fund-metrics"><div><span>Probabilità +30%</span><b>N/D</b></div><div><span>Probabilità +50%</span><b>N/D</b></div><div><span>5 sedute</span><b class="'+color(m.r5)+'">'+percent(m.r5)+'</b></div><div><span>Volumi 5/20</span><b>'+number(m.rvol,2)+'×</b></div></div><div class="row split"><span class="tiny">'+esc(f.classification==="name_hypothesis"?"Tema, UCITS e Fineco da verificare":"Categoria di catalogo")+'</span>'+btn("sectorDetails","Apri scheda","outline small",f.id)+'</div></div>';
  }).join("");
+ const sectorTopPanel='<div class="panel"><div class="panel-head"><div><h2>Top 3 settori</h2><p>Priorità tecnica · '+top.sectorRows.length+'/3</p></div></div><p class="tiny">Punteggio da 1 a 10, non probabilità. Tocca il settore per leggere la motivazione e i catalizzatori.</p>'+
+ (top.sectorRows.length?'<div class="cards sector-grid">'+top.sectorRows.map((x,i)=>'<div class="fund-card theme-card"><h3>'+btn("themeDetails",(i+1)+". "+x.sector.name,"theme-title",x.sector.name)+'</h3>'+researchGauge(x.rating)+'<div class="fund-metrics"><div><span>5 sedute</span><b class="'+color(x.sector.r5)+'">'+percent(x.sector.r5)+'</b></div><div><span>Accel.</span><b>'+number(x.sector.acc,1)+' p.p.</b></div></div>'+btn("themeDetails","Analisi e catalizzatori","outline small",x.sector.name)+'</div>').join("")+'</div>':'<p class="muted">Nessun settore con dati e conferme tecniche sufficienti.</p>')+'</div>';
  const topPanel='<div class="panel"><div class="panel-head"><div><h2>Radar delle opportunità</h2><p>Top 3 BOOSTER · '+top.rows.length+'/3 candidati tecnici</p></div>'+tag({key:"watch",label:"Ricerca"})+'</div><p class="tiny">Classifica provvisoria per priorità tecnica, non per probabilità. Orizzonte 40 sedute; obiettivi +30% e +50% prima dello stop da validare. Nessuna raccomandazione.</p>'+
  (top.rows.length?'<div class="cards sector-grid top3-grid">'+topCards+'</div>':'<p class="muted">'+(top.blocked?"Nessuna classifica aggiornata: verifica fonte e disponibilità dati.":"Nessun candidato soddisfa i filtri tecnici.")+'</p>')+
  '<p class="tiny">Probabilità N/D: serie rettificate e validazione fuori campione mancanti. Non vengono forzati tre candidati né attribuite percentuali dal punteggio.</p></div>';
- return header+(r.offline||s.offline||Date.now()-Date.parse(r.updated_at)>18*3600*1000?'<div class="panel"><b>Ultima fotografia disponibile · non aggiornata</b><p class="tiny">Nessun segnale attuale. Ultimo aggiornamento: '+esc(r.updated_at||"—")+'</p></div>':'')+topPanel+
+ return header+(r.offline||s.offline||Date.now()-Date.parse(r.updated_at)>18*3600*1000?'<div class="panel"><b>Ultima fotografia disponibile · non aggiornata</b><p class="tiny">Nessun segnale attuale. Ultimo aggiornamento: '+esc(r.updated_at||"—")+'</p></div>':'')+topPanel+sectorTopPanel+
  '<details id="sector-explore" class="panel"><summary>Analisi completa · '+number(all.length,0)+' ETF in ricerca</summary><div class="panel"><h2>Mercato e settori</h2><div class="row split"><b>'+esc(r.market?.phase||"Non disponibile")+'</b><span>'+percent(benchmark?.r20)+' · SWDA 20 sedute</span></div><p class="tiny">Solo regime tecnico del benchmark; ciclo macro globale non verificato · seduta '+esc(benchmark?.date||"—")+'.</p>'+
- (r.sectors?.length?'<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Proxy</th><th>5 sedute</th><th>Accel.</th></tr></thead><tbody>'+r.sectors.slice(0,10).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+number(x.count,0)+'</td><td class="'+color(x.r5)+'">'+percent(x.r5)+'</td><td>'+number(x.acc)+'</td></tr>').join("")+'</tbody></table></div>':'<p class="tiny">Copertura settoriale in attesa di dati coerenti.</p>')+'<p class="tiny">I proxy non misurano il flusso di capitale né l’ampiezza delle aziende sottostanti.</p></div>'+
+ (r.sectors?.length?'<div class="table-wrap"><table><thead><tr><th>Tema</th><th>Proxy</th><th>5 sedute ↑</th><th>Accel. (p.p.)</th><th>Voto /10</th></tr></thead><tbody>'+B.sectorSort(r.sectors).map(x=>'<tr><td>'+btn("themeDetails",x.name,"theme-title",x.name)+'</td><td>'+number(x.count,0)+'</td><td class="'+color(x.r5)+'">'+percent(x.r5)+'</td><td>'+number(x.acc)+'</td><td>'+number(top.sectorRatings.get(x.name)?.vote,1)+'</td></tr>').join("")+'</tbody></table></div>':'<p class="tiny">Copertura settoriale in attesa di dati coerenti.</p>')+'<p class="tiny">Ordine crescente per rendimento delle ultime 5 sedute. Accel. = rendimento ultime 20 sedute meno rendimento 20 sedute precedenti (p.p., mediana dei proxy). I proxy non misurano i flussi di capitale.</p></div>'+
  '<div class="panel"><h2>Lista di monitoraggio</h2><div class="stats">'+stat("Osservazioni attive",number(r.active_watch,0),"Non segnali")+stat("Candidati in ricerca",number(all.length,0),"Inclusi in attesa")+stat("Ingressi verificati","0","Qualità/validazione in attesa")+stat("Archiviate",number(r.archived_count||0,0),"Orizzonte o listing conclusi")+'</div>'+
  '<form id="sector-search" class="actions"><input name="query" aria-label="Cerca ETF" placeholder="Ticker, ISIN o settore" value="'+esc(sectorQuery)+'"><button type="submit" class="secondary">Cerca</button></form>'+
- (page.length?'<div class="cards sector-grid">'+page.map(sectorCard).join("")+'</div>':'<p class="muted">Nessun ETF corrispondente.</p>')+
+ (page.length?'<div class="cards sector-grid">'+page.map(f=>sectorCard(f,top.ratings.get(f.id))).join("")+'</div>':'<p class="muted">Nessun ETF corrispondente.</p>')+
  (filtered.length>page.length?btn("sectorMore","Mostra altri ETF","outline"):"")+'<p class="tiny">Mostrati '+page.length+' di '+filtered.length+'. Nessun nuovo acquisto è suggerito automaticamente se non ci sono dati validati.</p></div>'+
  group("Momentum tecnico",all.filter(x=>x.metrics?.hype))+group("Recuperi tecnici",all.filter(x=>x.metrics?.recovery))+group("ETF +5% o più nelle ultime 5 sedute",all.filter(x=>x.metrics?.r5>=5))+group("Scatti grezzi +10% in massimo 5 sedute",all.filter(x=>x.metrics?.spike))+
  '<div class="panel"><h2>Notizie di contesto</h2><p class="tiny">RSS ufficiali BCE e Federal Reserve. Non attribuiti automaticamente a un ETF: fonti settoriali e fondamentali specifici ancora da integrare.</p>'+
@@ -365,7 +454,7 @@ function alerts(){
 function settingsPage(){
  const s=state.settings, data=demoMode?E.demo():market;
  return head("Impostazioni e diagnostica","Parametri indipendenti, backup e stato del flusso dati.")+
- '<div class="main-grid"><div><div class="panel"><div class="panel-head"><h2>Commissioni di acquisto</h2></div><form id="fees-form" class="form-grid"><div class="field"><label for="rate">Percentuale (%)</label><input id="rate" name="rate" type="number" min="0" max="10" step=".01" value="'+s.rate+'" required></div><div class="field"><label for="minFee">Minimo (€)</label><input id="minFee" name="minFee" type="number" min="0" max="100" step=".01" value="'+s.minFee+'" required></div><div class="field"><label for="maxFee">Massimo (€)</label><input id="maxFee" name="maxFee" type="number" min="0" max="1000" step=".01" value="'+s.maxFee+'" required></div><div class="field"><label for="theme">Tema</label><select id="theme" name="theme"><option value="light" '+(s.theme==="light"?"selected":"")+'>Chiaro</option><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Scuro</option></select></div><button class="primary span2" type="submit">Salva impostazioni</button></form><p class="tiny">Tariffa predefinita esemplificativa, da confermare con il broker. Puoi correggerla e indicare i singoli ETF senza commissione nel portafoglio.</p></div><div class="panel"><h2>Backup e importazione</h2><p class="muted">Esportazione locale dei dati. Non include segreti o credenziali.</p><div class="actions">'+btn("exportBackup","Esporta backup")+btn("importBackup","Ripristina backup")+btn("exportSymbols","Esporta universo")+btn("importCsv","Importa CSV")+'</div></div><div class="panel"><h2>Ottimizza algoritmo</h2><p class="muted">Esporta risultati e copia il prompt per confrontare le regole con ChatGPT. Nessuna modifica automatica dei parametri.</p><div class="actions">'+btn("optPrompt","Copia prompt")+btn("exportBacktest","Esporta backtest")+'</div></div></div><div><div class="panel"><h2>Diagnostica</h2><div class="gap"></div><div class="row split"><span>Ultimo tentativo</span><b>'+esc(data.updated_at?new Date(data.updated_at).toLocaleString("it-IT"):"Non eseguito")+'</b></div><div class="gap"></div><div class="row split"><span>Dati provider validi</span><b>'+data.attempts.filter(a=>a.status==="ok").length+'</b></div><div class="gap"></div><div class="row split"><span>Recuperati, in verifica</span><b>'+data.attempts.filter(a=>a.status==="repaired").length+'</b></div><div class="gap"></div><div class="row split"><span>Errori / storico non aggiornato</span><b>'+data.attempts.filter(a=>["error","stale"].includes(a.status)).length+'</b></div>'+data.attempts.filter(a=>a.status!=="ok").slice(0,50).map(a=>'<p class="tiny">'+esc(a.symbol+": "+(a.reason||"Errore"))+'</p>').join("")+'<div class="gap"></div>'+btn("refresh","Rileggi snapshot","secondary")+'</div><div class="panel"><h2>Versione 0.5.7</h2><p class="tiny">Acquisizione a blocchi, recupero Yahoo repair e diagnostica distinta dai dati originali; raccolta privata cifrata. La copertura e il feed live vanno verificati prima dell’uso operativo.</p></div></div></div>';
+ '<div class="main-grid"><div><div class="panel"><div class="panel-head"><h2>Commissioni di acquisto</h2></div><form id="fees-form" class="form-grid"><div class="field"><label for="rate">Percentuale (%)</label><input id="rate" name="rate" type="number" min="0" max="10" step=".01" value="'+s.rate+'" required></div><div class="field"><label for="minFee">Minimo (€)</label><input id="minFee" name="minFee" type="number" min="0" max="100" step=".01" value="'+s.minFee+'" required></div><div class="field"><label for="maxFee">Massimo (€)</label><input id="maxFee" name="maxFee" type="number" min="0" max="1000" step=".01" value="'+s.maxFee+'" required></div><div class="field"><label for="theme">Tema</label><select id="theme" name="theme"><option value="light" '+(s.theme==="light"?"selected":"")+'>Chiaro</option><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Scuro</option></select></div><button class="primary span2" type="submit">Salva impostazioni</button></form><p class="tiny">Tariffa predefinita esemplificativa, da confermare con il broker. Puoi correggerla e indicare i singoli ETF senza commissione nel portafoglio.</p></div><div class="panel"><h2>Backup e importazione</h2><p class="muted">Esportazione locale dei dati. Non include segreti o credenziali.</p><div class="actions">'+btn("exportBackup","Esporta backup")+btn("importBackup","Ripristina backup")+btn("exportSymbols","Esporta universo")+btn("importCsv","Importa CSV")+'</div></div><div class="panel"><h2>Ottimizza algoritmo</h2><p class="muted">Esporta risultati e copia il prompt per confrontare le regole con ChatGPT. Nessuna modifica automatica dei parametri.</p><div class="actions">'+btn("optPrompt","Copia prompt")+btn("exportBacktest","Esporta backtest")+'</div></div></div><div><div class="panel"><h2>Diagnostica</h2><div class="gap"></div><div class="row split"><span>Ultimo tentativo</span><b>'+esc(data.updated_at?new Date(data.updated_at).toLocaleString("it-IT"):"Non eseguito")+'</b></div><div class="gap"></div><div class="row split"><span>Dati provider validi</span><b>'+data.attempts.filter(a=>a.status==="ok").length+'</b></div><div class="gap"></div><div class="row split"><span>Recuperati, in verifica</span><b>'+data.attempts.filter(a=>a.status==="repaired").length+'</b></div><div class="gap"></div><div class="row split"><span>Errori / storico non aggiornato</span><b>'+data.attempts.filter(a=>["error","stale"].includes(a.status)).length+'</b></div>'+data.attempts.filter(a=>a.status!=="ok").slice(0,50).map(a=>'<p class="tiny">'+esc(a.symbol+": "+(a.reason||"Errore"))+'</p>').join("")+'<div class="gap"></div>'+btn("refresh","Rileggi snapshot","secondary")+'</div><div class="panel"><h2>Versione 0.5.8</h2><p class="tiny">Acquisizione a blocchi, recupero Yahoo repair e diagnostica distinta dai dati originali; raccolta privata cifrata. La copertura e il feed live vanno verificati prima dell’uso operativo.</p></div></div></div>';
 }
 function dialog(html){$("#dialog-content").innerHTML=html;$("#dialog").showModal();}
 function closeDialog(){$("#dialog").close();}
@@ -507,6 +596,7 @@ document.addEventListener("click",async ev=>{
  
  if(a==="refresh")await refresh();
  if(a==="sectorDetails")sectorDetails(v);
+ if(a==="themeDetails")themeDetails(v);
  if(a==="sectorMore"){sectorShown+=12;render();view.querySelector("#sector-explore")?.setAttribute("open","");}
  if(a==="virtualView")changeTab("virtual");
  if(a==="virtualExport"){const book=virtualBook();if(book)download("etf-boost-virtual-"+(demoMode?"demo":"paper")+".json",{project:"etf-scanner",simulation:book});}

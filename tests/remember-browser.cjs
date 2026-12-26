@@ -1,7 +1,7 @@
 /* Real-browser test using exclusively synthetic encrypted data. Run with local Chromium and Playwright. */
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFileSync}=require("node:child_process");
 const pass="synthetic-device-test-only-0042",now=new Date().toISOString();
-const snapshot={schema:1,project:"etf-scanner",kind:"booster-sector-watch",operational:false,updated_at:now,cutoff:"2026-12-25",source_quality:"research_only",funds:Array.from({length:5},(_,i)=>({id:"fake"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",latest:"2026-12-23",first_observed_at:now,quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}})),attempts:[],active_watch:5,archived_count:0,sectors:[],news:{items:[],status:{}}};
+const snapshot={schema:1,project:"etf-scanner",kind:"booster-sector-watch",operational:false,updated_at:now,cutoff:"2026-12-25",source_quality:"research_only",funds:Array.from({length:5},(_,i)=>({id:"fake"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",latest:"2026-12-23",first_observed_at:now,quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}})),attempts:[],active_watch:5,archived_count:0,sectors:[{name:"Energia",r5:6,r20:15,acc:12,count:1,hype:1,recoveries:0},{name:"Difesa",r5:1,r20:5,acc:3,count:1,hype:0,recoveries:1},{name:"Spazio",r5:3,r20:6,acc:7,count:1,hype:1,recoveries:0},{name:"Robotica",r5:-2,r20:-4,acc:2,count:1,hype:0,recoveries:0}],news:{items:[],status:{}}};
 const envelope=JSON.parse(execFileSync("python",["-c","import json,sys; from data_vault import seal; print(json.dumps(seal(json.loads(sys.argv[1]),sys.argv[2])))",JSON.stringify(snapshot),pass],{encoding:"utf8"}));
 const fixtures={"sparcero-status.json":{schema:1,provider:"Sparcero",collection_mode:"raw_research_archive",operational:false,state:"active",strategy:"sector_dynamic",watch_available:true,updated_at:now,watch_updated_at:now},"market.json":{schema:1,project:"etf-scanner",funds:[],attempts:[],private_available:false},"booster-watch.sealed.json":envelope};
 const root=path.resolve(__dirname,"../docs"),mime={".js":"application/javascript",".json":"application/json",".html":"text/html",".css":"text/css",".png":"image/png"};
@@ -31,6 +31,13 @@ const server=http.createServer((req,res)=>{
  await page.getByRole("button",{name:"Chiudi",exact:true}).click();
  await unlock(page,pass,false);await unlocked(page);
  assert.equal(await page.locator(".top3-card:visible").count(),3);
+ assert.equal(await page.locator(".theme-card:visible").count(),3);
+ assert.equal(await page.locator(".research-gauge:visible").count(),6);
+ await page.getByRole("button",{name:"Analisi e catalizzatori",exact:true}).first().click();
+ await page.getByRole("heading",{name:"Catalizzatori da verificare"}).waitFor();
+ assert(await page.getByText("Nessun catalizzatore fondamentale confermato.",{exact:false}).count());
+ await page.getByRole("button",{name:"Chiudi",exact:true}).click();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  assert.equal(await page.locator(".sector-card:visible").count(),3);
  await page.locator("#sector-explore > summary").click();
  assert(await page.locator(".sector-card:visible").count()>3);
