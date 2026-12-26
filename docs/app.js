@@ -31,7 +31,8 @@ function safeState(x){
 function readLocal(k){try{return safeState(JSON.parse(localStorage.getItem(k)||"null"));}catch{return defaults();}}
 let demoMode=false, state=readLocal(KEY), market={funds:[],attempts:[],benchmark:"SWDA.MI",updated_at:null}, funds={}, tab="scanner", backSymbol="", backYears=3, backResult=[], backBenchmark="", pickerMode="", installEvent=null;
 let virtualDemoCache=null,boostReplay=null;
-let feedPolicy={state:"awaiting_authorization"};
+let feedPolicy={state:"awaiting_authorization"},sparceroStatus=null;
+const sparceroStarted=()=>sparceroStatus?.collection_mode==="raw_research_archive"&&sparceroStatus?.state!=="waiting_first_run";
 const collectionPaused=()=>feedPolicy.state!=="authorized"||publicMarket.provider_guard?.resume_after&&Date.parse(publicMarket.provider_guard.resume_after)>Date.now();
 let publicMarket=market,catalog=[],baseCatalog=[],catalogStatus=null,repairValidation=null,universeQuery="",universePage=0,vaultPassphrase="",vaultGeneration=0;
 const catalogSymbol=raw=>catalog.find(f=>f.isin===raw||f.symbol===raw||f.symbol===raw+".MI")?.symbol||raw;
@@ -78,9 +79,9 @@ function render(){
  const hasFresh=Object.values(funds).some(f=>f.fresh);
  $("#banner").innerHTML=demoMode?'<div class="notice amber"><div><strong>Modalità dimostrativa</strong>Simulazioni con serie sintetiche, nessun prezzo o segnale reale. Il portafoglio demo è separato.</div>'+btn("demo","Torna ai dati reali","outline small")+'</div>':(!vaultPassphrase&&publicMarket.private_available?'<div class="notice"><div><strong>Archivio prezzi cifrato</strong>Sblocca i tuoi dati sul dispositivo. La password non viene inviata né salvata.</div>'+btn("unlock","Sblocca archivio","primary small")+'</div>':!hasFresh?'<div class="notice"><div><strong>Nessuna quotazione verificata disponibile</strong>'+esc(publicMarket.private_available?"Archivio consultabile, ma nessun dato aggiornato valido.":"Raccolta in collaudo: sono pubblicati soltanto catalogo e diagnostica. Attiva l’archivio privato per la raccolta completa.")+'</div><div class="actions">'+(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("vaultHelp","Attiva archivio","outline small"))+btn("demo","Prova la demo","secondary small")+'</div></div>':vaultPassphrase?'<div class="notice"><div><strong>Archivio personale sbloccato</strong>I prezzi sono decifrati soltanto in questa sessione.</div>'+btn("lock","Blocca archivio","outline small")+'</div>':"");
  if(!demoMode&&collectionPaused()){
-  st.textContent="Raccolta sospesa";
+  st.textContent=sparceroStarted()?"Sparcero · solo ricerca":"Raccolta sospesa";
   st.className="status";
-  $("#banner").innerHTML='<div class="notice amber"><div><strong>Raccolta sospesa</strong>'+esc(feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(publicMarket.private_available?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
+  $("#banner").innerHTML='<div class="notice amber"><div><strong>'+(sparceroStarted()?"Segnali finanziari sospesi":"Raccolta sospesa")+'</strong>'+esc(sparceroStarted()?"Gli storici Sparcero sono separati e non rettificati; i dati di ricerca non alimentano BOOST, PAC o il simulatore. Yahoo rimane sospeso.":feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(publicMarket.private_available?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
  }
  const renderer={pac,scanner,virtual:virtualPortfolio,portfolio,marketPage,market:marketPage,backtest:backtestPage,history:historyPage,alerts,settings:settingsPage}[tab];
  view.innerHTML=renderer();if(tab==="backtest"&&backResult.length)drawChart();
@@ -210,12 +211,29 @@ function boostReplayPanel(){
  btn("boostReplay","Confronta filtri precedenti e nuovi","outline")+
  (!result?'':!result.dates?'<p class="tiny">Nessun periodo con dati originali e copertura sufficienti. Sblocca l’archivio quando sono disponibili storici idonei.</p>':'<p class="tiny">'+(demoMode?"SERIE SINTETICHE — ":"Ricerca storica — ")+result.dates+' date confrontabili: '+esc(result.start)+' — '+esc(result.end)+'</p><div class="table-wrap"><table><thead><tr><th>Sedute</th><th>Modello</th><th>Esiti</th><th>Excess medio</th><th>Esiti sopra SWDA</th><th>Mancanti</th></tr></thead><tbody>'+result.rows.flatMap(r=>[["Precedente",r.old],["Nuovo",r.new]].map(([label,x])=>'<tr><td>'+r.horizon+'</td><td>'+label+'</td><td>'+ (x.count||0)+'</td><td>'+pp(x.mean)+'</td><td>'+ (Number.isFinite(x.winRate)?number(x.winRate,0)+"%":"—")+'</td><td>'+x.missing+'</td></tr>')).join("")+'</tbody></table></div><p class="tiny">Percentuale storica, non probabilità futura. Nessuna promozione automatica del modello.</p>')+'</details>';
 }
+function sparceroOverview(){
+ if(demoMode)return "";
+ const r=sparceroStatus;
+ if(!r)return '<div class="panel"><h2>Raccolta Sparcero</h2><p class="tiny">In attesa del riepilogo della fonte. Market data by Sparcero.</p></div>';
+ const total=r.catalogue||0,attempted=r.attempted_distinct||0,saved=r.stored_histories||0;
+ const stale=r.offline||r.updated_at&&Date.now()-Date.parse(r.updated_at)>18*3600*1000;
+ const cooldown=r.provider_guard?.resume_after;
+ const state=r.state==="waiting_first_run"?"Programmato · primo blocco in attesa":stale?"Ultimo riepilogo disponibile · non aggiornato":cooldown&&Date.parse(cooldown)>Date.now()?"In pausa · limite o errore del provider":"Ultimo blocco eseguito · solo ricerca";
+ const date=r.updated_at?new Date(r.updated_at).toLocaleString("it-IT"):"—";
+ const last=r.last_batch||{},v=r.venues||{};
+ return '<div class="panel"><div class="panel-head"><div><h2>Raccolta automatica Sparcero</h2><p>'+esc(state)+' · '+esc(date)+'</p></div>'+tag({key:stale||r.state==="provider_cooldown"?"watch":"neutral",label:"Solo ricerca"})+'</div>'+
+ '<div class="stats">'+stat("ETF censiti",total?number(total,0):"—","Milano + Xetra, EUR")+stat("ETF tentati",total?number(attempted,0):"—","Identità distinte")+stat("Storici cifrati",number(saved,0),"Non rettificati")+stat("Barre archiviate",number(r.bars_total||0,0),"Sedute chiuse")+'</div>'+
+ (total?'<div class="row split"><b>Avanzamento storico</b><span>'+number(100*saved/total,1)+'%</span></div>'+meter(100*saved/total):'')+
+ '<p class="tiny">Archivio separato · '+number(r.runs_per_day||4,0)+' blocchi al giorno · fino a 60 ETF per blocco. Ultimo blocco: '+number(last.completed||0,0)+' tentati, '+number(last.stored||0,0)+' salvati, '+number(last.empty||0,0)+' vuoti, '+number(last.deferred||0,0)+' rinviati. Serie conformi al calendario al momento del download: '+number(r.calendar_pass_at_collection||0,0)+'.</p>'+
+ (total?'<p class="tiny">Milano: '+number(v.XMIL?.stored_histories||0,0)+'/'+number(v.XMIL?.catalogue||0,0)+' · Xetra: '+number(v.XETR?.stored_histories||0,0)+'/'+number(v.XETR?.catalogue||0,0)+'. Ultima seduta salvata: '+esc(r.latest_stored_session||"—")+'.</p>':'')+
+ '<p class="tiny">'+(cooldown&&Date.parse(cooldown)>Date.now()?"Nuove richieste non prima di "+esc(new Date(cooldown).toLocaleString("it-IT"))+". ":"")+'Prezzi grezzi, senza rettifiche dividendi/split; nessun segnale finanziario da questa fonte. Market data by Sparcero · <a href="https://sparcero.com/mifid-ii-data-licence/" target="_blank" rel="noopener noreferrer">Licenza</a>.</p></div>';
+}
 function scanner(){
  const b=boostState(),selection=opportunityState(b),list=selection.candidates;
  const reference=demoMode?"il benchmark sintetico":"SWDA (MSCI World)";
- return head("Opportunità BOOST","ETF da valutare per una possibile sovraperformance rispetto a "+reference+".")+
+ return head("Opportunità BOOST","ETF da valutare per una possibile sovraperformance rispetto a "+reference+".")+sparceroOverview()+
  (selection.ready?'<p class="boost-meta">Seduta '+esc(b.date)+' · '+list.length+' opportunità tecniche · massimo una per categoria</p>':'')+
- (!selection.ready?'<div class="panel">'+empty("Nessuna opportunità verificata",collectionPaused()&&!demoMode?"Raccolta sospesa. Nessuna nuova quotazione o segnale verificato.":"Benchmark o copertura non sufficienti per pubblicare candidati.")+'</div>':
+ (!selection.ready?'<div class="panel">'+empty("Nessuna opportunità verificata",collectionPaused()&&!demoMode?(sparceroStarted()?"Raccolta di ricerca separata; nessun segnale verificato.":"Raccolta sospesa. Nessuna nuova quotazione o segnale verificato."):"Benchmark o copertura non sufficienti per pubblicare candidati.")+'</div>':
  (list.length?'<div class="cards boost-cards">'+list.map(card).join("")+'</div>':'<div class="panel">'+empty("Nessun candidato BOOST","Nessun ETF supera i filtri tecnici e di rischio nelle categorie selezionate. Non è necessario acquistare.")+'</div>'))+
  '<details class="panel boost-diagnostics" '+(universeQuery||universePage||boostReplay?'open':'')+'><summary>Metodo e qualità dati</summary><p class="tiny">'+esc(coverageMessage(b))+'</p>'+
  '<p class="tiny">Prima le tre categorie in trend relativo e assoluto positivo, con almeno l’80% dei proxy confrontabili e il 60% in sovraperformance. Poi massimo un ETF per categoria. Campione ETF, non ampiezza delle azioni sottostanti; una categoria con un solo prodotto è un proxy singolo.</p>'+
@@ -311,6 +329,8 @@ async function unlockVault(passphrase){const generation=++vaultGeneration;try{
  }catch{if(generation===vaultGeneration){vaultPassphrase="";market=publicMarket;catalog=baseCatalog;rebuild();render();toast("Sblocco non riuscito: verifica password e disponibilità dell’archivio.");}}}
 async function refresh(){
  feedPolicy={state:"awaiting_authorization"};
+ try{const r=await fetch("sparcero-status.json",{cache:"no-cache"});if(!r.ok)throw Error();const d=await r.json();if(d.schema!==1||d.provider!=="Sparcero"||d.collection_mode!=="raw_research_archive"||d.operational!==false)throw Error();sparceroStatus={...d,offline:r.headers.get("X-Offline")==="1"};}catch{if(sparceroStatus)sparceroStatus={...sparceroStatus,offline:true};}
+
  try{const r=await fetch("feed-policy.json",{cache:"no-cache"});if(r.ok&&r.headers.get("X-Offline")!=="1"){const d=await r.json();if(d.schema===1&&d.state==="authorized"&&d.provider==="Yahoo Finance via yfinance"&&[20,60,90,120].includes(d.batch_target)&&typeof d.authorization_reference==="string"&&d.authorization_reference.trim())feedPolicy=d;}}catch{}
  try{const c=await fetch("catalog.json",{cache:"no-cache"});if(c.ok){const d=await c.json();if(d.schema===2&&Array.isArray(d.universe)){baseCatalog=d.universe;catalog=baseCatalog;}}}catch{}
  try{const c=await fetch("catalog-status.json",{cache:"no-cache"});if(c.ok){const d=await c.json();if(d.schema===1)catalogStatus=c.headers.get("X-Offline")==="1"?{...d,status:"stale"}:d;}}catch{}

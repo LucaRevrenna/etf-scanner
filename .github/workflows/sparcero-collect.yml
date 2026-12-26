@@ -1,0 +1,96 @@
+name: Sparcero ETF research collection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sparcero-collect.yml']
+  schedule:
+    - cron: '37 0,6,12,20 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: etf-scanner-daily
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'LucaRevrenna/etf-scanner' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_ETF_SCANS == '1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'pandas>=2.2,<3' 'exchange-calendars>=4.8,<5' 'cryptography>=43,<47'
+      - run: python -m unittest discover -s tests -p 'test_sparcero*.py'
+      - name: Scheduled request jitter
+        if: github.event_name == 'schedule'
+        run: sleep "$(( RANDOM % 90 + 5 ))"
+      - name: Collect and seal bounded research batch
+        env:
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+          ETF_DATA_PASSPHRASE: ${{ secrets.ETF_DATA_PASSPHRASE }}
+        run: python sparcero_collect.py
+      - name: Commit only separate encrypted archive and aggregate diagnostics
+        id: commit
+        run: |
+          git config user.name "etf-scanner[bot]"
+          git config user.email "etf-scanner@users.noreply.github.com"
+          git add -- docs/sparcero-status.json
+          if [ -d archive/sparcero ]; then git add -- archive/sparcero; fi
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "Sparcero research archive update"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Report coverage (no prices)
+        run: |
+          python - <<'PY2'
+          import json, os
+          s=json.load(open("docs/sparcero-status.json"))
+          text=f"""### Sparcero — research only
+          Status: {s['state']}
+          Distinct attempted: {s['attempted_distinct']}/{s['catalogue']}
+          Saved histories: {s['stored_histories']}
+          Closed OHLCV bars: {s['bars_total']}
+          Operational financial signals: 0
+
+          Market data by Sparcero."""
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out: print(text,file=out)
+          PY2
+  deploy:
+    needs: collect
+    if: needs.collect.outputs.changed == 'true' && vars.ENABLE_ETF_PAGES == '1'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: etf-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+          name: github-pages-${{ github.run_attempt }}
+      - run: sleep 10
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

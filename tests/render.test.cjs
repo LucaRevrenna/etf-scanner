@@ -59,3 +59,11 @@ test("nuova shortlist in demo, diagnostica e confronto storico dichiarati sintet
  vm.runInContext("showDemo();changeTab('scanner')",ctx);
  assert(!el("#view").innerHTML.includes("SERIE SINTETICHE"));
 });
+
+test("Sparcero: progresso grezzo separato da Yahoo, nessuna promozione",()=>{
+ vm.runInContext(`demoMode=false;feedPolicy={state:"awaiting_authorization"};sparceroStatus={schema:1,provider:"Sparcero",collection_mode:"raw_research_archive",state:"active",operational:false,updated_at:new Date().toISOString(),catalogue:3065,attempted_distinct:60,stored_histories:58,bars_total:19000,calendar_pass_at_collection:45,venues:{XMIL:{stored_histories:50,catalogue:50},XETR:{stored_histories:8,catalogue:3015}}};rebuild();changeTab("scanner")`,ctx);
+ const html=el("#view").innerHTML;assert(html.includes("Raccolta automatica Sparcero"));assert(html.includes("Storici cifrati"));assert(html.includes("Market data by Sparcero"));
+ assert(html.includes("Nessuna opportunità verificata"));assert(el("#banner").innerHTML.includes("Segnali finanziari sospesi"));
+ assert.equal(vm.runInContext("Object.values(funds).some(f=>f.fresh)",ctx),false);
+ vm.runInContext("sparceroStatus=null",ctx);
+});

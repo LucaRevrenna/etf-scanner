@@ -74,3 +74,7 @@ Interfaccia centrata sulle opportunità vs SWDA, navigazione secondaria raccolta
 
 ### ETF 0.5.3
 Modulo ETFBoost separato per selezione tecnica sperimentale, controlli manuali locali con provenienza e scadenza, confronto storico dei due shortlist; non promuove automaticamente la strategia a paper trading. Nessun dato PRE-PUMP, nessuna modifica al gate della raccolta.
+
+
+## 26/12/2026 — Sparcero automatico (ricerca)
+Riutilizzati soltanto gli adattatori e i test del ramo ETF `booster-v2-sparcero-probe`, originariamente in memoria; nuovo raccoglitore con rotazione persistente, shard cifrati separati, policy, workflow e diagnostica pubblica aggregata. API gratuita MiFID II, nessuna richiesta Yahoo durante questo workflow. Non promossi il motore sperimentale, il benchmark non rettificato o i segnali al PAC/ledger. Nessun accesso o modifica PRE-PUMP.
