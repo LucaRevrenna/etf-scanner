@@ -42,7 +42,7 @@ class T(unittest.TestCase):
     def test_bounded_and_no_full_catalogue_fallback(self):
         m=metadata(CONFIG)
         p=make_plan(m,{}, {},sessions(),{},CUT,150)
-        self.assertEqual(len(p["reference"]),2);self.assertEqual(p["dynamic"],[])
+        self.assertEqual(len(p["reference"]),2);self.assertEqual(p["dynamic"],["XETR:"+C]);self.assertEqual(p["exploratory"],1)
         p=make_plan(m,{}, {},sessions(),{"XETR:"+C:3},CUT,150)
         self.assertEqual(p["dynamic"],["XETR:"+C])
     def test_ongoing_day_or_wrong_prior_session_not_screened(self):
@@ -51,6 +51,12 @@ class T(unittest.TestCase):
                 return {C:{"XETR":{"EUR":{"p":103,"pcp":100,"t":ts(CUT+dt.timedelta(days=1)),"pcpt":ts(CUT)}}}}
         x=metadata(CONFIG)["XETR:"+C]["listing"]
         self.assertEqual(latest_moves(Wrong(),[x],sessions(),lambda _:None),{})
+    def test_holiday_quote_coverage_not_return(self):
+        class Holiday(Fake):
+            def request(self,*a):
+                return {C:{"XETR":{"EUR":{"p":103,"pcp":103,"t":ts(CUT),"pcpt":ts(CUT)}}}}
+        x=metadata(CONFIG)["XETR:"+C]["listing"]
+        self.assertEqual(latest_moves(Holiday(),[x],sessions(),lambda _:None),{"XETR:"+C:None})
     def test_radar_not_backdated_or_rewritten(self):
         m=metadata(CONFIG);k="XETR:"+C;f={k:series(k),"XMIL:"+A:series(A)}
         p=make_plan(m,f,{},sessions(),{k:3},CUT,150)

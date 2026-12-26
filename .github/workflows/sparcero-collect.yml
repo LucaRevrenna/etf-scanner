@@ -36,7 +36,7 @@ jobs:
         env:
           SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
           ETF_DATA_PASSPHRASE: ${{ secrets.ETF_DATA_PASSPHRASE }}
-        run: python sparcero_collect.py # sector and dynamic radar
+        run: python sparcero_collect.py # sector and dynamic radar with holiday exploration
       - name: Commit only separate encrypted archive and aggregate diagnostics
         id: commit
         run: |

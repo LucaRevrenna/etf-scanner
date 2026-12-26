@@ -26,6 +26,8 @@ PLAN=ROOT/"archive/sparcero-sector-plan.sealed.json"
 DASH=ROOT/"docs/booster-watch.sealed.json"
 LIMIT=150
 WATCH_DAYS=180
+EXPLORATION=30
+PLAN_VERSION=2
 NEWS={
     "BCE":"https://www.ecb.europa.eu/rss/press.html",
     "Federal Reserve":"https://www.federalreserve.gov/feeds/press_monetary.xml",
@@ -149,11 +151,15 @@ def latest_moves(api, candidates, sessions, delay=time.sleep):
             if len(dates)<2:continue
             try:
                 r=data[x.isin][x.mic]["EUR"]
-                if not all(positive(r.get(p)) for p in ("p","pcp","t","pcpt")):continue
+                if not all(positive(r.get(p)) for p in ("p","t")):continue
                 date=lambda t:dt.datetime.fromtimestamp(t,UTC).date().isoformat()
-                if date(r["t"])!=dates[-1] or date(r["pcpt"])!=dates[-2]:continue
-                change=100*(r["p"]/r["pcp"]-1)
-                if math.isfinite(change) and abs(change)<20:moves[key(x)]=round(change,2)
+                if date(r["t"])!=dates[-1]:continue
+                # On a holiday the prior close may refer to the SAME completed day.
+                # This proves recent coverage, not a daily return.
+                moves[key(x)]=None
+                if positive(r.get("pcp")) and positive(r.get("pcpt")) and date(r["pcpt"])==dates[-2]:
+                    change=100*(r["p"]/r["pcp"]-1)
+                    if math.isfinite(change) and abs(change)<20:moves[key(x)]=round(change,2)
             except (KeyError,TypeError,AttributeError,ValueError,OverflowError,OSError):continue
         delay(.55)
     return moves
@@ -167,7 +173,7 @@ def metadata(config):
         out[key(x)]={"listing":x,"name":r["name"],"theme":label,"classification":quality}
     return out
 
-def make_plan(meta, funds, watch, sessions, moves, cutoff, limit=LIMIT):
+def make_plan(meta, funds, watch, sessions, moves, cutoff, limit=LIMIT, attempts=None):
     """Keep live radar first; remaining slots are diversified thematic research."""
     s=sectors(meta,funds,sessions)
     sector_rank={v["name"]:len(s)-i for i,v in enumerate(s)}
@@ -177,22 +183,41 @@ def make_plan(meta, funds, watch, sessions, moves, cutoff, limit=LIMIT):
             and not watch[k].get("archived") and meta[k]["theme"]]
     pinned=sorted(pinned,key=lambda k:watch[k]["first_observed_at"])
     dynamic=pinned[:limit]
-    ranks={}
+    ranks={};explore={};attempts=attempts or {}
     for k,r in meta.items():
         if r["listing"].mic!="XETR" or not r["theme"] or k in dynamic:continue
         m=technical(funds.get(k),sessions["XETR"])
-        if k not in moves and m is None:continue
+        if k not in moves and m is None:
+            # Small rotating sample from relevant themes only, even without quotes.
+            # No score/return inferred from missing data.
+            explore.setdefault(r["theme"],[]).append((attempts.get(k,{}).get("at",""),k))
+            continue
         # Ranking is triage, neither probability nor requirement for past outperformance.
-        score=(10 if m and (m["hype"] or m["recovery"]) else 0)+abs(moves.get(k,0))*2
+        score=(10 if m and (m["hype"] or m["recovery"]) else 0)+abs(moves.get(k) or 0)*2
         score+=min(8,sector_rank.get(r["theme"],0)*.25)
         ranks.setdefault(r["theme"],[]).append((score,k))
     for group in ranks.values():group.sort(key=lambda t:(-t[0],t[1]))
+    for group in explore.values():group.sort()
+    # Reserve exploration budget when available, preserving pinned observations.
+    reserve=min(EXPLORATION,max(0,limit-len(dynamic))) if explore else 0
+    while len(dynamic)<limit-reserve and any(ranks.values()):
+        ordered=sorted((g for g in ranks if ranks[g]),key=lambda g:(-ranks[g][0][0],g))
+        for g in ordered:
+            if len(dynamic)>=limit-reserve:break
+            dynamic.append(ranks[g].pop(0)[1])
+    sampled=0
+    while len(dynamic)<limit and sampled<reserve and any(explore.values()):
+        ordered=sorted((g for g in explore if explore[g]),key=lambda g:(-sector_rank.get(g,0),explore[g][0][0],g))
+        for g in ordered:
+            if len(dynamic)>=limit or sampled>=reserve:break
+            dynamic.append(explore[g].pop(0)[1]);sampled+=1
     while len(dynamic)<limit and any(ranks.values()):
         ordered=sorted((g for g in ranks if ranks[g]),key=lambda g:(-ranks[g][0][0],g))
         for g in ordered:
             if len(dynamic)>=limit:break
             dynamic.append(ranks[g].pop(0)[1])
-    return {"cutoff":str(cutoff),"reference":core,"dynamic":dynamic,"probed":len(moves)}
+    return {"version":PLAN_VERSION,"cutoff":str(cutoff),"reference":core,"dynamic":dynamic,
+            "probed":sum(v is not None for v in moves.values()),"quote_recent":len(moves),"exploratory":sampled}
 def safe_load(path,phrase):
     if not path.exists():return {"project":"etf-scanner","schema":1,"kind":"sparcero-sector-plan","funds":[],"attempts":[],"watch":{},"plan":None}
     d=unseal(json.loads(path.read_text()),phrase)
@@ -267,7 +292,7 @@ def advance_watch(meta, funds, watch, plan, sessions, now, benchmark_key):
         w=watch.get(k)
         if w and w.get("archived"):continue
         if not w and m and m["turnover"]>=50000 and (m["hype"] or m["recovery"] or m["r5"]>=5):
-            if sum(not x.get("archived") and x.get("mic")=="XETR" for x in watch.values())>=LIMIT and r["listing"].mic=="XETR":continue
+            if sum(not x.get("archived") and x.get("mic")=="XETR" for x in watch.values())>=LIMIT-EXPLORATION and r["listing"].mic=="XETR":continue
             w={"first_observed_at":now.isoformat(),"reference_session":m["date"],
                 "name":r["name"],"mic":r["listing"].mic,"archived":False,"points":[]}
             watch[k]=w
@@ -332,12 +357,12 @@ def run_sector(phrase,api,config,catalogue,now,policy,directory=DIR,report_path=
     bench=next(k for k,r in meta.items() if r["listing"].symbol==config["benchmark"])
     guard=None
     # Fixed shortlist per cutoff. No repeated broad quote sweep within a day.
-    if not plan or plan.get("cutoff")!=str(cutoff):
+    if not plan or plan.get("cutoff")!=str(cutoff) or plan.get("version")!=PLAN_VERSION:
         candidates=[r["listing"] for r in meta.values() if r["listing"].mic=="XETR" and r["theme"]]
         try:moves=latest_moves(api,candidates,sessions,delay)
         except ProbeError as exc:
             guard=guard_for(exc,now);moves={}
-        plan=make_plan(meta,funds,watch,sessions,moves,cutoff,policy["dynamic_limit"])
+        plan=make_plan(meta,funds,watch,sessions,moves,cutoff,policy["dynamic_limit"],attempts)
         state["plan"]=plan
         state["news"]=news_feed(now,news_fetch)
     # Catalogue changes during the day are isolated; do not add unplanned identities.
@@ -362,6 +387,7 @@ def run_sector(phrase,api,config,catalogue,now,policy,directory=DIR,report_path=
     report=make_report(all_listings,funds,attempts,stats,guard,cutoff,now,previous,catalogue)
     report.update({"strategy":"sector_dynamic","reference_count":len(plan["reference"]),
         "dynamic_count":len(plan["dynamic"]),"light_quote_matches":plan["probed"],
+        "quote_recent":plan["quote_recent"],"exploratory_count":plan["exploratory"],
         "daily_target":len(chosen),"daily_attempted":sum(attempts.get(k,{}).get("cutoff")==str(cutoff) for k in chosen),
         "daily_stored":sum(k in funds and funds[k].get("cutoff")==str(cutoff) for k in chosen),
         "active_watch":dash["active_watch"],"archived_watch":dash["archived_count"],
