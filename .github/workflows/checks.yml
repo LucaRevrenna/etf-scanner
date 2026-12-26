@@ -16,3 +16,12 @@ jobs:
           node-version: '22'
       - run: python -m unittest discover -s tests
       - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs
+      - name: Test opt-in device unlock in Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.62.1
+          if command -v google-chrome >/dev/null; then
+            CHROMIUM_PATH="$(command -v google-chrome)" node tests/remember-browser.cjs
+          else
+            npx playwright install --with-deps chromium
+            node tests/remember-browser.cjs
+          fi

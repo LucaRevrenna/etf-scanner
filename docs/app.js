@@ -34,7 +34,9 @@ let virtualDemoCache=null,boostReplay=null;
 let feedPolicy={state:"awaiting_authorization"},sparceroStatus=null,researchWatch=null,sectorQuery="",sectorShown=12;
 const sparceroStarted=()=>sparceroStatus?.collection_mode==="raw_research_archive"&&sparceroStatus?.state!=="waiting_first_run";
 const collectionPaused=()=>feedPolicy.state!=="authorized"||publicMarket.provider_guard?.resume_after&&Date.parse(publicMarket.provider_guard.resume_after)>Date.now();
-let publicMarket=market,catalog=[],baseCatalog=[],catalogStatus=null,repairValidation=null,universeQuery="",universePage=0,vaultPassphrase="",vaultGeneration=0;
+let publicMarket=market,catalog=[],baseCatalog=[],catalogStatus=null,repairValidation=null,universeQuery="",universePage=0,vaultPassphrase="",vaultGeneration=0,rememberUntil=0,rememberTimer=null;
+const DEVICE_LOCK_KEY=KEY+"-device-lock";
+const archiveAvailable=()=>Boolean(publicMarket.private_available||sparceroStatus?.watch_available);
 const catalogSymbol=raw=>catalog.find(f=>f.isin===raw||f.symbol===raw||f.symbol===raw+".MI")?.symbol||raw;
 function persist(){try{localStorage.setItem(demoMode?DEMOKEY:KEY,jsonSafe(state));}catch{toast("Memoria locale piena o non disponibile. Esporta il backup.");}}
 function toast(message){const t=$("#toast");t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},3500);}
@@ -77,11 +79,11 @@ function render(){
  $("#crumb").textContent="Investimenti / "+titles[tab];
  const st=$("#data-status");st.className="status"+(demoMode?" demo":Object.values(funds).some(f=>f.fresh)?" live":"");st.textContent=demoMode?"Dati simulati":Object.values(funds).some(f=>f.fresh)?"Ultima seduta verificata":(publicMarket.collection_totals?.repaired??0)>0?"Prezzi recuperati · in verifica":"Dati da collegare";
  const hasFresh=Object.values(funds).some(f=>f.fresh);
- $("#banner").innerHTML=demoMode?'<div class="notice amber"><div><strong>Modalità dimostrativa</strong>Simulazioni con serie sintetiche, nessun prezzo o segnale reale. Il portafoglio demo è separato.</div>'+btn("demo","Torna ai dati reali","outline small")+'</div>':(!vaultPassphrase&&publicMarket.private_available?'<div class="notice"><div><strong>Archivio prezzi cifrato</strong>Sblocca i tuoi dati sul dispositivo. La password non viene inviata né salvata.</div>'+btn("unlock","Sblocca archivio","primary small")+'</div>':!hasFresh?'<div class="notice"><div><strong>Nessuna quotazione verificata disponibile</strong>'+esc(publicMarket.private_available?"Archivio consultabile, ma nessun dato aggiornato valido.":"Raccolta in collaudo: sono pubblicati soltanto catalogo e diagnostica. Attiva l’archivio privato per la raccolta completa.")+'</div><div class="actions">'+(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("vaultHelp","Attiva archivio","outline small"))+btn("demo","Prova la demo","secondary small")+'</div></div>':vaultPassphrase?'<div class="notice"><div><strong>Archivio personale sbloccato</strong>I prezzi sono decifrati soltanto in questa sessione.</div>'+btn("lock","Blocca archivio","outline small")+'</div>':"");
+ $("#banner").innerHTML=demoMode?'<div class="notice amber"><div><strong>Modalità dimostrativa</strong>Simulazioni con serie sintetiche, nessun prezzo o segnale reale. Il portafoglio demo è separato.</div>'+btn("demo","Torna ai dati reali","outline small")+'</div>':(!vaultPassphrase&&archiveAvailable()?'<div class="notice"><div><strong>Archivio prezzi cifrato</strong>Decifra i dati su questo dispositivo. Puoi scegliere di ricordare lo sblocco.</div>'+btn("unlock","Sblocca archivio","primary small")+'</div>':!hasFresh?'<div class="notice"><div><strong>Nessuna quotazione verificata disponibile</strong>'+esc(publicMarket.private_available?"Archivio consultabile, ma nessun dato aggiornato valido.":"Raccolta in collaudo: sono pubblicati soltanto catalogo e diagnostica. Attiva l’archivio privato per la raccolta completa.")+'</div><div class="actions">'+(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("vaultHelp","Attiva archivio","outline small"))+btn("demo","Prova la demo","secondary small")+'</div></div>':vaultPassphrase?'<div class="notice"><div><strong>Archivio personale sbloccato</strong>I dati sono decifrati localmente.</div>'+btn("lock","Blocca archivio","outline small")+'</div>':"");
  if(!demoMode&&collectionPaused()){
   st.textContent=sparceroStarted()?"Sparcero · solo ricerca":"Raccolta sospesa";
   st.className="status";
-  $("#banner").innerHTML='<div class="notice amber"><div><strong>'+(sparceroStarted()?"Segnali finanziari sospesi":"Raccolta sospesa")+'</strong>'+esc(sparceroStarted()?"Gli storici Sparcero alimentano soltanto il radar di ricerca: nessun ingresso, uscita, PAC o simulazione operativa con prezzi non rettificati. Yahoo rimane sospeso.":feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(publicMarket.private_available?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
+  $("#banner").innerHTML='<div class="notice amber"><div><strong>'+(sparceroStarted()?"Segnali finanziari sospesi":"Raccolta sospesa")+'</strong>'+esc(sparceroStarted()?"Gli storici Sparcero alimentano soltanto il radar di ricerca: nessun ingresso, uscita, PAC o simulazione operativa con prezzi non rettificati. Yahoo rimane sospeso.":feedPolicy.state!=="authorized"?"In attesa di autorizzazione del fornitore per la raccolta e conservazione automatica dei prezzi.":"Limite del provider: nuove richieste rinviate.")+' Gli storici già cifrati restano disponibili per consultazione, nessun nuovo segnale.</div><div class="actions">'+(archiveAvailable()?(vaultPassphrase?btn("lock","Blocca archivio","outline small"):btn("unlock","Sblocca archivio","primary small")):"")+btn("demo","Prova la demo","secondary small")+'</div></div>';
  }
  const renderer={pac,scanner,virtual:virtualPortfolio,portfolio,marketPage,market:marketPage,backtest:backtestPage,history:historyPage,alerts,settings:settingsPage}[tab];
  view.innerHTML=renderer();if(tab==="backtest"&&backResult.length)drawChart();
@@ -277,7 +279,7 @@ function sectorCard(r){
 }
 function sectorResearchPage(){
  const r=researchWatch, s=sparceroStatus||{};
- const header='<div class="panel"><div class="panel-head"><div><h2>BOOSTER · radar tattico</h2><p>Orizzonte di ricerca 1–6 mesi · obiettivi da validare +30% / +50%</p></div>'+tag({key:"watch",label:"Prezzi grezzi"})+'</div><p class="tiny">Osservazione tecnica, non segnali d’acquisto o vendita. Nessuna probabilità inventata.</p></div>';
+ const header='<div class="panel"><div class="panel-head"><div><h2>BOOSTER · radar tattico</h2><p>Orizzonte di ricerca 1–6 mesi · obiettivi da validare +30% / +50%</p></div>'+tag({key:"watch",label:"Prezzi grezzi"})+'</div><p class="tiny">Osservazione tecnica, non segnali d’acquisto o vendita. Nessuna probabilità inventata.</p>'+(vaultPassphrase?'<div class="row split"><span class="tiny">'+esc(rememberUntil?"Dispositivo ricordato fino al "+new Date(rememberUntil).toLocaleDateString("it-IT"):"Sblocco valido per la sessione")+'</span>'+btn("lock","Blocca archivio","outline small")+'</div>':'')+'</div>';
  if(!r)return header+'<div class="panel">'+empty(vaultPassphrase?"Radar in preparazione":"Sblocca il radar ETF",vaultPassphrase?"La prima fotografia cifrata della selezione settoriale non è ancora disponibile.":"Le osservazioni, le schede e i grafici sono cifrati; usa la stessa password dell’archivio.",vaultPassphrase?btn("refresh","Rileggi dati","primary"):btn("unlock","Sblocca archivio","primary"))+'</div>';
  const all=r.funds.filter(x=>!x.archived),watch=all.filter(x=>x.first_observed_at),remaining=all.filter(x=>!x.first_observed_at),query=sectorQuery.toUpperCase();
  const filtered=all.filter(x=>!query||[x.symbol,x.isin,x.name,x.theme].some(v=>String(v||"").toUpperCase().includes(query)));
@@ -356,7 +358,7 @@ function alerts(){
 function settingsPage(){
  const s=state.settings, data=demoMode?E.demo():market;
  return head("Impostazioni e diagnostica","Parametri indipendenti, backup e stato del flusso dati.")+
- '<div class="main-grid"><div><div class="panel"><div class="panel-head"><h2>Commissioni di acquisto</h2></div><form id="fees-form" class="form-grid"><div class="field"><label for="rate">Percentuale (%)</label><input id="rate" name="rate" type="number" min="0" max="10" step=".01" value="'+s.rate+'" required></div><div class="field"><label for="minFee">Minimo (€)</label><input id="minFee" name="minFee" type="number" min="0" max="100" step=".01" value="'+s.minFee+'" required></div><div class="field"><label for="maxFee">Massimo (€)</label><input id="maxFee" name="maxFee" type="number" min="0" max="1000" step=".01" value="'+s.maxFee+'" required></div><div class="field"><label for="theme">Tema</label><select id="theme" name="theme"><option value="light" '+(s.theme==="light"?"selected":"")+'>Chiaro</option><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Scuro</option></select></div><button class="primary span2" type="submit">Salva impostazioni</button></form><p class="tiny">Tariffa predefinita esemplificativa, da confermare con il broker. Puoi correggerla e indicare i singoli ETF senza commissione nel portafoglio.</p></div><div class="panel"><h2>Backup e importazione</h2><p class="muted">Esportazione locale dei dati. Non include segreti o credenziali.</p><div class="actions">'+btn("exportBackup","Esporta backup")+btn("importBackup","Ripristina backup")+btn("exportSymbols","Esporta universo")+btn("importCsv","Importa CSV")+'</div></div><div class="panel"><h2>Ottimizza algoritmo</h2><p class="muted">Esporta risultati e copia il prompt per confrontare le regole con ChatGPT. Nessuna modifica automatica dei parametri.</p><div class="actions">'+btn("optPrompt","Copia prompt")+btn("exportBacktest","Esporta backtest")+'</div></div></div><div><div class="panel"><h2>Diagnostica</h2><div class="gap"></div><div class="row split"><span>Ultimo tentativo</span><b>'+esc(data.updated_at?new Date(data.updated_at).toLocaleString("it-IT"):"Non eseguito")+'</b></div><div class="gap"></div><div class="row split"><span>Dati provider validi</span><b>'+data.attempts.filter(a=>a.status==="ok").length+'</b></div><div class="gap"></div><div class="row split"><span>Recuperati, in verifica</span><b>'+data.attempts.filter(a=>a.status==="repaired").length+'</b></div><div class="gap"></div><div class="row split"><span>Errori / storico non aggiornato</span><b>'+data.attempts.filter(a=>["error","stale"].includes(a.status)).length+'</b></div>'+data.attempts.filter(a=>a.status!=="ok").slice(0,50).map(a=>'<p class="tiny">'+esc(a.symbol+": "+(a.reason||"Errore"))+'</p>').join("")+'<div class="gap"></div>'+btn("refresh","Rileggi snapshot","secondary")+'</div><div class="panel"><h2>Versione 0.5.3</h2><p class="tiny">Acquisizione a blocchi, recupero Yahoo repair e diagnostica distinta dai dati originali; raccolta privata cifrata. La copertura e il feed live vanno verificati prima dell’uso operativo.</p></div></div></div>';
+ '<div class="main-grid"><div><div class="panel"><div class="panel-head"><h2>Commissioni di acquisto</h2></div><form id="fees-form" class="form-grid"><div class="field"><label for="rate">Percentuale (%)</label><input id="rate" name="rate" type="number" min="0" max="10" step=".01" value="'+s.rate+'" required></div><div class="field"><label for="minFee">Minimo (€)</label><input id="minFee" name="minFee" type="number" min="0" max="100" step=".01" value="'+s.minFee+'" required></div><div class="field"><label for="maxFee">Massimo (€)</label><input id="maxFee" name="maxFee" type="number" min="0" max="1000" step=".01" value="'+s.maxFee+'" required></div><div class="field"><label for="theme">Tema</label><select id="theme" name="theme"><option value="light" '+(s.theme==="light"?"selected":"")+'>Chiaro</option><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Scuro</option></select></div><button class="primary span2" type="submit">Salva impostazioni</button></form><p class="tiny">Tariffa predefinita esemplificativa, da confermare con il broker. Puoi correggerla e indicare i singoli ETF senza commissione nel portafoglio.</p></div><div class="panel"><h2>Backup e importazione</h2><p class="muted">Esportazione locale dei dati. Non include segreti o credenziali.</p><div class="actions">'+btn("exportBackup","Esporta backup")+btn("importBackup","Ripristina backup")+btn("exportSymbols","Esporta universo")+btn("importCsv","Importa CSV")+'</div></div><div class="panel"><h2>Ottimizza algoritmo</h2><p class="muted">Esporta risultati e copia il prompt per confrontare le regole con ChatGPT. Nessuna modifica automatica dei parametri.</p><div class="actions">'+btn("optPrompt","Copia prompt")+btn("exportBacktest","Esporta backtest")+'</div></div></div><div><div class="panel"><h2>Diagnostica</h2><div class="gap"></div><div class="row split"><span>Ultimo tentativo</span><b>'+esc(data.updated_at?new Date(data.updated_at).toLocaleString("it-IT"):"Non eseguito")+'</b></div><div class="gap"></div><div class="row split"><span>Dati provider validi</span><b>'+data.attempts.filter(a=>a.status==="ok").length+'</b></div><div class="gap"></div><div class="row split"><span>Recuperati, in verifica</span><b>'+data.attempts.filter(a=>a.status==="repaired").length+'</b></div><div class="gap"></div><div class="row split"><span>Errori / storico non aggiornato</span><b>'+data.attempts.filter(a=>["error","stale"].includes(a.status)).length+'</b></div>'+data.attempts.filter(a=>a.status!=="ok").slice(0,50).map(a=>'<p class="tiny">'+esc(a.symbol+": "+(a.reason||"Errore"))+'</p>').join("")+'<div class="gap"></div>'+btn("refresh","Rileggi snapshot","secondary")+'</div><div class="panel"><h2>Versione 0.5.6</h2><p class="tiny">Acquisizione a blocchi, recupero Yahoo repair e diagnostica distinta dai dati originali; raccolta privata cifrata. La copertura e il feed live vanno verificati prima dell’uso operativo.</p></div></div></div>';
 }
 function dialog(html){$("#dialog-content").innerHTML=html;$("#dialog").showModal();}
 function closeDialog(){$("#dialog").close();}
@@ -383,9 +385,35 @@ function download(name,data,type="application/json"){const blob=new Blob([typeof
 async function copy(value){try{await navigator.clipboard.writeText(value);}catch{const t=document.createElement("textarea");t.value=value;document.body.append(t);t.select();const ok=document.execCommand("copy");t.remove();if(!ok){toast("Impossibile copiare automaticamente.");return;}}toast("Copiato");}
 function record(){const rows=E.plan(state.holdings,funds,state.settings).rows.filter(r=>r.fund?.fresh&&r.m).map(r=>({symbol:r.symbol,score:r.m.pac,date:r.m.date,status:r.sig.label}));if(!rows.length){toast("Nessun dato aggiornato da archiviare.");return;}const prev=state.history.at(-1);if(prev&&JSON.stringify(prev.rows)===JSON.stringify(rows)){toast("Fotografia già presente.");return;}state.history.push({at:new Date().toISOString(),rows});persist();toast("Fotografia salvata");render();}
 function openPicker(mode){pickerMode=mode;const p=$("#file-picker");p.accept=mode==="csv"?".csv,text/csv":".json,application/json";p.value="";p.click();}
-function vaultHelp(){dialog('<h2>Archivio privato</h2><p>Il workflow pubblica soltanto diagnostica e, se configurato, dati cifrati con AES-256-GCM. Crea nel repository <b>ETF SCANNER</b> un Actions repository secret chiamato <code>ETF_DATA_PASSPHRASE</code> (password casuale, unica, almeno 20 caratteri). Non inserirla nel codice o in ChatGPT. Dopo una scansione riuscita, usa la stessa password qui.</p><p class="tiny">La password resta in memoria durante questa sessione. Se la perdi, lo storico cifrato non è recuperabile. Prima di attivare la raccolta completa verifica le condizioni d’uso del provider. Non è stato attivato alcun abbonamento.</p>');}
-function unlockForm(){if(!publicMarket.private_available){vaultHelp();return;}dialog('<h2>Sblocca archivio prezzi</h2><p class="muted">Usa la passphrase impostata nel secret GitHub. Non viene inviata al server né salvata sul dispositivo.</p><form id="vault-form" class="form-grid"><div class="field span2"><label for="vault-pass">Passphrase archivio</label><input id="vault-pass" name="passphrase" type="password" minlength="20" maxlength="256" required autocomplete="off"></div><button class="primary span2" type="submit">Sblocca</button></form>');}
-function lockVault(){vaultGeneration++;vaultPassphrase="";researchWatch=null;market=publicMarket;catalog=baseCatalog;backResult=[];rebuild();render();}
+function vaultHelp(){dialog('<h2>Archivio privato</h2><p>Il workflow pubblica soltanto diagnostica e, se configurato, dati cifrati con AES-256-GCM. Crea nel repository <b>ETF SCANNER</b> un Actions repository secret chiamato <code>ETF_DATA_PASSPHRASE</code> (password casuale, unica, almeno 20 caratteri). Non inserirla nel codice o in ChatGPT. Dopo una scansione riuscita, usa la stessa password qui.</p><p class="tiny">Lo sblocco è temporaneo per impostazione predefinita. Con Ricorda questo dispositivo, il browser può riaprire l’archivio per 30 giorni. Se la perdi, lo storico cifrato non è recuperabile. Prima di attivare la raccolta completa verifica le condizioni d’uso del provider. Non è stato attivato alcun abbonamento.</p>');}
+function unlockForm(){
+ if(!archiveAvailable()){vaultHelp();return;}
+ const canRemember=typeof ETFVault!=="undefined"&&ETFVault.supported();
+ dialog('<h2>Sblocca radar ETF</h2><p class="muted">Usa la password dell’archivio impostata su GitHub. Non viene inviata al server.</p><form id="vault-form" class="form-grid"><div class="field span2"><label for="vault-pass">Password archivio</label><input id="vault-pass" name="passphrase" type="password" minlength="20" maxlength="256" required autocomplete="off"></div>'+(canRemember?'<div class="field span2"><label class="row"><input type="checkbox" name="remember" value="yes"> Ricorda questo dispositivo (30 giorni)</label><p class="tiny">Solo su un dispositivo personale: chi accede a questo browser potrà aprire l’archivio. La password è cifrata localmente.</p></div>':'<p class="tiny span2">Lo sblocco persistente non è disponibile in questo browser.</p>')+'<button class="primary span2" type="submit">Sblocca</button></form>');
+}
+function clearVault(){
+ vaultGeneration++;vaultPassphrase="";researchWatch=null;rememberUntil=0;clearTimeout(rememberTimer);rememberTimer=null;
+ market=publicMarket;catalog=baseCatalog;backResult=[];
+ if($("#dialog").open)closeDialog();$("#dialog-content").innerHTML="";
+ rebuild();render();
+}
+async function lockVault(){
+ clearVault();
+ try{if(typeof ETFVault!=="undefined"&&ETFVault.supported())await ETFVault.forget();
+  try{localStorage.setItem(DEVICE_LOCK_KEY,String(Date.now())+"-"+Math.random());}catch{}
+  toast("Archivio bloccato; sblocco persistente rimosso.");
+ }catch{toast("Archivio bloccato in questa sessione, ma memoria locale non cancellabile. Cancella i dati del sito dal browser.");}
+}
+function checkDeviceExpiry(){
+ clearTimeout(rememberTimer);rememberTimer=null;
+ if(!rememberUntil)return;
+ const left=rememberUntil-Date.now();
+ if(left<=0){void lockVault();return;}
+ rememberTimer=setTimeout(checkDeviceExpiry,Math.min(left,24*60*60*1000));
+}
+window.addEventListener("focus",checkDeviceExpiry);
+document.addEventListener("visibilitychange",checkDeviceExpiry);
+window.addEventListener("storage",ev=>{if(ev.key===DEVICE_LOCK_KEY)clearVault();});
 async function readPrivate(passphrase,generation){
  const r=await fetch("market.sealed.json",{cache:"no-cache"});if(!r.ok)throw Error("Archivio non disponibile");
  const d=await ETFVault.open(await r.json(),passphrase);
@@ -402,14 +430,31 @@ async function readSectorWatch(passphrase,generation){
  if(d.kind!=="booster-sector-watch"||d.operational!==false||d.updated_at!==sparceroStatus.watch_updated_at||!Array.isArray(d.funds))throw Error("Radar non sincronizzato");
  researchWatch={...d,offline:r.headers.get("X-Offline")==="1"||sparceroStatus.offline};return true;
 }
-async function unlockVault(passphrase){const generation=++vaultGeneration;try{
- const legacy=await readPrivate(passphrase,generation).catch(()=>false);
+async function unlockVault(passphrase,{remember=false,expires=0,automatic=false}={}){const generation=++vaultGeneration;try{
+ const legacy=publicMarket.private_available?await readPrivate(passphrase,generation).catch(()=>false):false;
  const radar=await readSectorWatch(passphrase,generation).catch(()=>{if(generation===vaultGeneration)researchWatch=null;return false;});
- if(generation!==vaultGeneration)return;
+ if(generation!==vaultGeneration)return false;
  if(!legacy&&!radar)throw Error("Nessun archivio sbloccabile");
-
- vaultPassphrase=passphrase;closeDialog();rebuild();render();toast("Archivio sbloccato in questa sessione.");
- }catch{if(generation===vaultGeneration){vaultPassphrase="";researchWatch=null;market=publicMarket;catalog=baseCatalog;rebuild();render();toast("Sblocco non riuscito: verifica password e disponibilità dell’archivio.");}}}
+ if(automatic&&expires<=Date.now())throw Error("Sblocco scaduto");
+ let savedUntil=expires,persistenceError=false;
+ if(!automatic&&typeof ETFVault!=="undefined"&&ETFVault.supported()){
+  try{savedUntil=remember?await ETFVault.remember(passphrase):(await ETFVault.forget(),0);}
+  catch{persistenceError=true;savedUntil=0;try{await ETFVault.forget();}catch{}}
+ }
+ if(generation!==vaultGeneration)return false;
+ vaultPassphrase=passphrase;rememberUntil=savedUntil;
+ if(!automatic){if($("#dialog").open)closeDialog();$("#dialog-content").innerHTML="";}
+ checkDeviceExpiry();rebuild();render();
+ if(!automatic)toast(persistenceError?"Archivio sbloccato; impossibile ricordare il dispositivo.":savedUntil?"Archivio sbloccato. Dispositivo ricordato per 30 giorni.":"Archivio sbloccato in questa sessione.");
+ return true;
+ }catch{if(generation===vaultGeneration){vaultPassphrase="";researchWatch=null;market=publicMarket;catalog=baseCatalog;rememberUntil=0;rebuild();render();if(!automatic)toast("Sblocco non riuscito: verifica password e disponibilità dell’archivio.");}return false;}}
+async function restoreDevice(){
+ if(typeof ETFVault==="undefined"||!ETFVault.supported()||!archiveAvailable()||vaultPassphrase)return;
+ const generation=vaultGeneration;
+ try{const item=await ETFVault.restore();if(!item||generation!==vaultGeneration||vaultPassphrase||$("#dialog").open)return;
+  await unlockVault(item.passphrase,{expires:item.expires,automatic:true});
+ }catch{/* No access to local storage: fall back to manual unlock. */}
+}
 async function refresh(){
  feedPolicy={state:"awaiting_authorization"};
  try{const r=await fetch("sparcero-status.json",{cache:"no-cache"});if(!r.ok)throw Error();const d=await r.json();if(d.schema!==1||d.provider!=="Sparcero"||d.collection_mode!=="raw_research_archive"||d.operational!==false)throw Error();sparceroStatus={...d,offline:r.headers.get("X-Offline")==="1"};}catch{if(sparceroStatus)sparceroStatus={...sparceroStatus,offline:true};}
@@ -451,7 +496,7 @@ document.addEventListener("click",async ev=>{
  if(a==="demo")showDemo();
  if(a==="vaultHelp")vaultHelp();
  if(a==="unlock")unlockForm();
- if(a==="lock")lockVault();
+ if(a==="lock")await lockVault();
  
  if(a==="refresh")await refresh();
  if(a==="sectorDetails")sectorDetails(v);
@@ -483,7 +528,7 @@ document.addEventListener("submit",ev=>{
   const next=B.safeEvidence({...state.evidence,[id]:{...state.evidence[id],[key]:rec}});
   if(!next[id]?.[key]){toast("Dato o fonte non validi");return;}state.evidence=next;persist();render();showEvidence(symbol);toast("Verifica dichiarata salvata sul dispositivo");return;
  }
- if(f.id==="vault-form"){const pass=String(d.get("passphrase")||"");f.reset();unlockVault(pass);return;}
+ if(f.id==="vault-form"){const pass=String(d.get("passphrase")||"");const remember=d.get("remember")==="yes";f.reset();unlockVault(pass,{remember});return;}
  const n=k=>Number(d.get(k));
  if(f.id==="virtual-demo-form"){if(!demoMode)return;state.virtualDemo=V.settings({initialCapital:n("capital"),orderBudget:n("budget"),trailingPct:n("stop"),maxNew:n("maxNew")});virtualDemoCache=null;persist();render();toast("Demo ricalcolata");return;}
  if(f.id==="pac-form"){Object.assign(state.settings,{monthly:n("monthly"),available:n("available"),daysLeft:n("daysLeft"),threshold:n("threshold"),mode:d.get("mode")});backResult=[];persist();render();toast("Piano ricalcolato");}
@@ -517,7 +562,7 @@ $("#reload").addEventListener("click",refresh);
 window.addEventListener("beforeinstallprompt",ev=>{ev.preventDefault();installEvent=ev;$("#install").hidden=false;});
 $("#install").addEventListener("click",async()=>{if(installEvent){await installEvent.prompt();installEvent=null;$("#install").hidden=true;}});
 if("serviceWorker"in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
-refresh();
+refresh().then(restoreDevice);
 
 document.addEventListener("submit",ev=>{if(ev.target.id!=="universe-search")return;ev.preventDefault();universeQuery=String(new FormData(ev.target).get("query")||"").slice(0,100);universePage=0;render();view.querySelector(".boost-diagnostics")?.setAttribute("open","");view.querySelector("#universe-diagnostic")?.setAttribute("open","");});
 

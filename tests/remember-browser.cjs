@@ -1,0 +1,47 @@
+/* Real-browser test using exclusively synthetic encrypted data. Run with local Chromium and Playwright. */
+const {chromium}=require("playwright"),assert=require("node:assert/strict"),http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFileSync}=require("node:child_process");
+const pass="synthetic-device-test-only-0042",now=new Date().toISOString();
+const snapshot={schema:1,project:"etf-scanner",kind:"booster-sector-watch",operational:false,updated_at:now,funds:[],attempts:[],active_watch:0,archived_count:0,sectors:[],news:{items:[],status:{}}};
+const envelope=JSON.parse(execFileSync("python",["-c","import json,sys; from data_vault import seal; print(json.dumps(seal(json.loads(sys.argv[1]),sys.argv[2])))",JSON.stringify(snapshot),pass],{encoding:"utf8"}));
+const fixtures={"sparcero-status.json":{schema:1,provider:"Sparcero",collection_mode:"raw_research_archive",operational:false,state:"active",strategy:"sector_dynamic",watch_available:true,updated_at:now,watch_updated_at:now},"market.json":{schema:1,project:"etf-scanner",funds:[],attempts:[],private_available:false},"booster-watch.sealed.json":envelope};
+const root=path.resolve(__dirname,"../docs"),mime={".js":"application/javascript",".json":"application/json",".html":"text/html",".css":"text/css",".png":"image/png"};
+const server=http.createServer((req,res)=>{
+ let name=new URL(req.url,"http://127.0.0.1").pathname.slice(1)||"index.html";
+ if(fixtures[name]){res.setHeader("Content-Type","application/json");return res.end(JSON.stringify(fixtures[name]));}
+ const file=path.resolve(root,name);if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end();}
+ res.setHeader("Content-Type",mime[path.extname(name)]||"application/octet-stream");res.end(fs.readFileSync(file));
+});
+(async()=>{
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));const url="http://127.0.0.1:"+server.address().port+"/";
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),args:["--no-sandbox"]});
+ try{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"}),page=await context.newPage(),errors=[];
+ page.on("pageerror",e=>errors.push(e.message));
+ const locked=async p=>p.getByRole("heading",{name:"Sblocca il radar ETF"}).waitFor();
+ const unlocked=async p=>p.getByRole("heading",{name:"Radar delle opportunità"}).waitFor();
+ const unlock=async(p,password,remember)=>{
+  await p.getByRole("button",{name:"Sblocca archivio",exact:true}).first().click();
+  await p.locator("#vault-pass").fill(password);
+  if(remember)await p.getByRole("checkbox",{name:/Ricorda questo dispositivo/}).check();
+  await p.locator("#vault-form button[type=submit]").click();
+ };
+ await page.goto(url);await locked(page);
+ await unlock(page,"wrong-synthetic-password-0000",true);
+ await page.getByText("Sblocco non riuscito:",{exact:false}).waitFor();assert.equal(await page.evaluate(()=>ETFVault.restore()),null);
+ await page.getByRole("button",{name:"Chiudi",exact:true}).click();
+ await unlock(page,pass,false);await unlocked(page);assert.equal(await page.evaluate(()=>ETFVault.restore()),null);
+ await page.reload();await locked(page);
+ await unlock(page,pass,true);await unlocked(page);assert.equal(await page.getByText(/Dispositivo ricordato fino al/).count(),1);
+ assert.equal(await page.evaluate(()=>Object.values(localStorage).some(x=>x.includes("synthetic-device-test-only-0042"))),false);
+ await page.reload();await unlocked(page);
+ const another=await context.newPage();await another.goto(url);await unlocked(another);
+ const isolated=await browser.newContext();const other=await isolated.newPage();await other.goto(url);await locked(other);await isolated.close();
+ await page.getByRole("button",{name:"Blocca archivio",exact:true}).first().click();await locked(page);await locked(another);
+ await page.reload();await locked(page);assert.equal(await page.evaluate(()=>ETFVault.restore()),null);
+ await unlock(page,pass,true);await unlocked(page);
+ // Expire the local record, then simulate opening again.
+ await page.evaluate(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open("etf-scanner-device-v1",1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});await new Promise((ok,no)=>{const tx=db.transaction("unlock","readwrite"),s=tx.objectStore("unlock"),r=s.get("current");r.onsuccess=()=>{const v=r.result;v.expires=Date.now()-1;s.put(v,"current");};tx.oncomplete=ok;tx.onerror=()=>no(tx.error);});db.close();});
+ await page.reload();await locked(page);assert.equal(await page.evaluate(()=>ETFVault.restore()),null);
+ assert.deepEqual(errors,[]);await context.close();console.log("Browser mobile: password errata, opt-in, riapertura, isolamento, blocco tra schede, scadenza verificati.");
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1;});

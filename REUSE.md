@@ -87,3 +87,10 @@ protezione provider, archivi cifrati e catalogo ufficiale. Aggiunge selezione
 settoriale e osservazioni persistenti, senza promuovere i dati grezzi. La UI
 riusa la navigazione, le componenti e lo sblocco AES-GCM esistenti, con una
 scheda per ETF e scenari locali non operativi. Nessuna modifica al PRE-PUMP.
+
+
+### 26/12/2026 — ricorda dispositivo
+
+Estensione del modulo `docs/vault.js`: memoria IndexedDB isolata, cifratura locale
+con chiave Web Crypto non esportabile, opt-in per 30 giorni e revoca locale.
+Nessun nuovo secret o workflow, nessuna modifica alle scansioni o a PRE-PUMP.
