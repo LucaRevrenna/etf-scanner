@@ -54,24 +54,24 @@ function realBuy(id){
  if(!realEnabled()||!realBook||!RP.listing(r))return;
  const prev=realBook.lots.find(l=>l.isin===r.isin&&RP.balance(l).remaining>0);
  const suggested=RP.trailDefault(!realBlocked()?r.metrics?.volatility:null);
- realDialog('<h2>Acquistato · '+esc(r.symbol)+'</h2><p>'+esc(r.name)+' · '+esc(r.isin)+' · '+esc(r.mic)+' · EUR</p><p class="tiny">Registra esclusivamente un acquisto già eseguito su questa quotazione. Nessun ordine al broker.'+(prev?" Un’altra tranche sarà registrata separatamente.":"")+'</p><form method="dialog" id="real-buy-form" class="form-grid"><input type="hidden" name="id" value="'+esc(id)+'">'+realDate("2000-01-01")+realInput("price","Prezzo effettivo per quota (€)","",.000001,1e7)+realInput("qty","Numero di quote","",.000001,1e9)+realInput("fee","Commissioni acquisto (€)",0,0,1e7)+realInput("trail","Trailing indicativo (%)",suggested,1,50,.1)+'<div class="span2 panel"><b>Investimento totale: <span id="real-total">—</span></b><p class="tiny">Stop iniziale e trailing su chiusure, configurabili; ipotesi non validate. Obiettivi lordi +30% e +50%.</p></div><button class="primary span2" type="submit">Registra acquisto</button></form>');
+ realDialog('<h2>Acquistato · '+esc(r.symbol)+'</h2><p>'+esc(r.name)+' · '+esc(r.isin)+' · '+esc(r.mic)+' · EUR</p><p class="tiny">Registra esclusivamente un acquisto già eseguito su questa quotazione. Nessun ordine al broker.'+(prev?" Un’altra tranche sarà registrata separatamente.":"")+'</p><form method="dialog" id="real-buy-form" class="form-grid"><input type="hidden" name="record_id" value="'+esc(id)+'">'+realDate("2000-01-01")+realInput("price","Prezzo effettivo per quota (€)","",.000001,1e7)+realInput("qty","Numero di quote","",.000001,1e9)+realInput("fee","Commissioni acquisto (€)",0,0,1e7)+realInput("trail","Trailing indicativo (%)",suggested,1,50,.1)+'<div class="span2 panel"><b>Investimento totale: <span id="real-total">—</span></b><p class="tiny">Stop iniziale e trailing su chiusure, configurabili; ipotesi non validate. Obiettivi lordi +30% e +50%.</p></div><button class="primary span2" type="submit">Registra acquisto</button></form>');
 }
 function realSale(id){
  const l=realLot(id);if(!realEnabled()||!l)return;
  const b=RP.balance(l);if(!b.remaining)return;
- realDialog('<h2>Venduto · '+esc(l.symbol)+'</h2><p>Quote disponibili: '+number(b.remaining,6)+' · registrazione manuale, anche parziale.</p><form method="dialog" id="real-sale-form" class="form-grid"><input type="hidden" name="id" value="'+esc(id)+'">'+realDate(l.sales.at(-1)?.date||l.date)+realInput("price","Prezzo vendita effettivo (€)","",.000001,1e7)+realInput("qty","Quote vendute",b.remaining,.000001,b.remaining)+realInput("fee","Commissioni vendita (€)",0,0,1e7)+'<button class="primary span2" type="submit">Registra vendita</button></form>');
+ realDialog('<h2>Venduto · '+esc(l.symbol)+'</h2><p>Quote disponibili: '+number(b.remaining,6)+' · registrazione manuale, anche parziale.</p><form method="dialog" id="real-sale-form" class="form-grid"><input type="hidden" name="record_id" value="'+esc(id)+'">'+realDate(l.sales.at(-1)?.date||l.date)+realInput("price","Prezzo vendita effettivo (€)","",.000001,1e7)+realInput("qty","Quote vendute",b.remaining,.000001,b.remaining)+realInput("fee","Commissioni vendita (€)",0,0,1e7)+'<button class="primary span2" type="submit">Registra vendita</button></form>');
 }
 function realMark(id){
  const l=realLot(id);if(!realEnabled()||!l||!RP.balance(l).remaining)return;
- realDialog('<h2>Quotazione manuale · '+esc(l.symbol)+'</h2><p class="tiny">Inserisci una chiusura EUR verificata sul broker della stessa sede. Rimane una stima dichiarata, non genera avvisi tecnici automatici.</p><form method="dialog" id="real-mark-form" class="form-grid"><input type="hidden" name="id" value="'+esc(id)+'">'+realDate(l.date)+realInput("price","Chiusura per quota (€)","",.000001,1e7)+'<button class="primary span2" type="submit">Salva quotazione</button></form>');
+ realDialog('<h2>Quotazione manuale · '+esc(l.symbol)+'</h2><p class="tiny">Inserisci una chiusura EUR verificata sul broker della stessa sede. Rimane una stima dichiarata, non genera avvisi tecnici automatici.</p><form method="dialog" id="real-mark-form" class="form-grid"><input type="hidden" name="record_id" value="'+esc(id)+'">'+realDate(l.date)+realInput("price","Chiusura per quota (€)","",.000001,1e7)+'<button class="primary span2" type="submit">Salva quotazione</button></form>');
 }
 function realCheck(id){
  const l=realLot(id);if(!realEnabled()||!l||!RP.balance(l).remaining)return;
- realDialog('<h2>Verifica fondamentali · '+esc(l.symbol)+'</h2><p class="tiny">Controlla KID, emittente, partecipazioni, utili, flussi e notizie specifiche; registra l’esito e una fonte consultata. Il feed macro non li verifica automaticamente.</p><form method="dialog" id="real-check-form" class="form-grid"><input type="hidden" name="id" value="'+esc(id)+'">'+realDate(l.date)+'<div class="field"><label>Esito</label><select name="status"><option value="uncertain">Incerto / da approfondire</option><option value="unchanged">Tesi invariata</option><option value="worsened">Deterioramento significativo</option></select></div><div class="field span2"><label>Fonte (nome o URL)</label><input name="source" required maxlength="300"></div><div class="field span2"><label>Motivazione</label><textarea name="note" required maxlength="1500" rows="3"></textarea></div><button class="primary span2" type="submit">Registra verifica</button></form>');
+ realDialog('<h2>Verifica fondamentali · '+esc(l.symbol)+'</h2><p class="tiny">Controlla KID, emittente, partecipazioni, utili, flussi e notizie specifiche; registra l’esito e una fonte consultata. Il feed macro non li verifica automaticamente.</p><form method="dialog" id="real-check-form" class="form-grid"><input type="hidden" name="record_id" value="'+esc(id)+'">'+realDate(l.date)+'<div class="field"><label>Esito</label><select name="status"><option value="uncertain">Incerto / da approfondire</option><option value="unchanged">Tesi invariata</option><option value="worsened">Deterioramento significativo</option></select></div><div class="field span2"><label>Fonte (nome o URL)</label><input name="source" required maxlength="300"></div><div class="field span2"><label>Motivazione</label><textarea name="note" required maxlength="1500" rows="3"></textarea></div><button class="primary span2" type="submit">Registra verifica</button></form>');
 }
 function realTrail(id){
  const l=realLot(id);if(!realEnabled()||!l||!RP.balance(l).remaining)return;
- realDialog('<h2>Strategia di uscita · '+esc(l.symbol)+'</h2><p class="tiny">La distanza è una regola di monitoraggio indicativa, non un ordine inserito sul broker. Il livello sale con il massimo prezzo rilevato; modificare la distanza può cambiare il livello.</p><form method="dialog" id="real-trail-form" class="form-grid"><input type="hidden" name="id" value="'+esc(id)+'">'+realInput("trail","Trailing (%)",l.trail,1,50,.1)+'<button class="primary span2" type="submit">Salva strategia</button></form>');
+ realDialog('<h2>Strategia di uscita · '+esc(l.symbol)+'</h2><p class="tiny">La distanza è una regola di monitoraggio indicativa, non un ordine inserito sul broker. Il livello sale con il massimo prezzo rilevato; modificare la distanza può cambiare il livello.</p><form method="dialog" id="real-trail-form" class="form-grid"><input type="hidden" name="record_id" value="'+esc(id)+'">'+realInput("trail","Trailing (%)",l.trail,1,50,.1)+'<button class="primary span2" type="submit">Salva strategia</button></form>');
 }
 function realChart(l){
  const rows=RP.chart(l);
@@ -122,19 +122,19 @@ document.addEventListener("input",ev=>{
  $("#real-total").textContent=total>0&&Number.isFinite(total)?money(total):"—";
 });
 document.addEventListener("submit",async ev=>{
- const f=ev.target;
- if(!["real-buy-form","real-sale-form","real-mark-form","real-check-form","real-trail-form"].includes(f.id))return;
+ const f=ev.target,formId=f.getAttribute?.("id");
+ if(!["real-buy-form","real-sale-form","real-mark-form","real-check-form","real-trail-form"].includes(formId))return;
  ev.preventDefault();if(!realEnabled()||!realBook||realBusy)return;
- const d=new FormData(f),id=String(d.get("id")),date=String(d.get("date")),n=k=>Number(d.get(k)),next=JSON.parse(JSON.stringify(realBook));
+ const d=new FormData(f),id=String(d.get("record_id")),date=String(d.get("date")),n=k=>Number(d.get(k)),next=JSON.parse(JSON.stringify(realBook));
  const l=next.lots.find(x=>x.id===id);let newId=id;
  try{
-  if(f.id==="real-buy-form"){
+  if(formId==="real-buy-form"){
    const r=researchWatch?.funds.find(x=>x.id===id);newId=RP.add(next,r,{date,price:n("price"),qty:n("qty"),fee:n("fee"),trail:n("trail")});RP.sync(next,researchWatch,realBlocked());
   }else if(!l)throw Error("Posizione non trovata");
-  else if(f.id==="real-sale-form")RP.sale(l,{date,price:n("price"),qty:n("qty"),fee:n("fee")});
-  else if(f.id==="real-mark-form")RP.manualPoint(l,{date,price:n("price")});
-  else if(f.id==="real-check-form")RP.fundamental(l,{date,status:String(d.get("status")),source:String(d.get("source")).trim(),note:String(d.get("note")).trim()});
-  else if(f.id==="real-trail-form"){const trail=n("trail");if(!Number.isFinite(trail)||trail<1||trail>50)throw Error("Trailing non valido");l.trail=trail;}
+  else if(formId==="real-sale-form")RP.sale(l,{date,price:n("price"),qty:n("qty"),fee:n("fee")});
+  else if(formId==="real-mark-form")RP.manualPoint(l,{date,price:n("price")});
+  else if(formId==="real-check-form")RP.fundamental(l,{date,status:String(d.get("status")),source:String(d.get("source")).trim(),note:String(d.get("note")).trim()});
+  else if(formId==="real-trail-form"){const trail=n("trail");if(!Number.isFinite(trail)||trail<1||trail>50)throw Error("Trailing non valido");l.trail=trail;}
   const submit=f.querySelector('button[type="submit"]');submit.disabled=true;
   const ok=await saveReal(next);submit.disabled=false;if(!ok)return;
   closeDialog();$("#dialog-content").innerHTML="";render();realDetails(newId);toast("Portafoglio reale salvato e cifrato");
