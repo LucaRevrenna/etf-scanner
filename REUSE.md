@@ -111,3 +111,6 @@ con dati, classifica settori autonoma, lancette e schede con motivazioni
 osservate e ipotesi di catalizzatori. Ordinamento della sola tabella dei settori,
 non del piano di raccolta. Nessuna nuova fonte non autorizzata, nessuna
 probabilità attribuita e nessuna modifica a PRE-PUMP.
+
+## Modifica 0.5.9
+Ledger reale manuale indipendente (`docs/real-portfolio.js`, `docs/real-portfolio-ui.js`), cifratura locale con dominio separato, chiusure grezze nel solo radar cifrato. Nessuna copia di dati dal PRE-PUMP, nessun ordine, nessun segnale operativo promosso, nessun nuovo provider. Backup cifrato manuale e verifiche fondamentali dichiarate.

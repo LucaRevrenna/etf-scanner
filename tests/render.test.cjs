@@ -7,13 +7,15 @@ const path=require("node:path");
 const ETF=require("../docs/engine.js");
 const ETFVirtual=require("../docs/virtual.js");
 const ETFBoost=require("../docs/boost-filters.js");
+const ETFReal=require("../docs/real-portfolio.js");
 const elements=new Map(),storage=new Map();
 const el=s=>{if(!elements.has(s))elements.set(s,{innerHTML:"",textContent:"",className:"",hidden:false,classList:{toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){}});return elements.get(s)};
-const ctx=vm.createContext({ETF,ETFVirtual,ETFBoost,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,console,
+const ctx=vm.createContext({ETF,ETFVirtual,ETFBoost,ETFReal,Intl,Date,JSON,Number,Math,URL,setTimeout,clearTimeout,setInterval:()=>0,console,
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
  document:{querySelector:el,querySelectorAll:()=>[],body:el("body"),addEventListener(){}},
  window:{addEventListener(){},scrollTo(){}},navigator:{},location:{protocol:"http:"},
  fetch:async()=>({ok:true,json:async()=>({project:"etf-scanner",schema:1,updated_at:null,benchmark:"SWDA.MI",funds:[],attempts:[]}),headers:{get:()=>null}})});
+vm.runInContext(fs.readFileSync(path.join(__dirname,"../docs/real-portfolio-ui.js"),"utf8"),ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../docs/app.js"),"utf8"),ctx);
 test("tutte le schermate generano HTML in condizioni reali e demo",async()=>{
  await new Promise(r=>setImmediate(r));

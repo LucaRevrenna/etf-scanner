@@ -1,7 +1,7 @@
 /* Real-browser test using exclusively synthetic encrypted data. Run with local Chromium and Playwright. */
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFileSync}=require("node:child_process");
 const pass="synthetic-device-test-only-0042",now=new Date().toISOString();
-const snapshot={schema:1,project:"etf-scanner",kind:"booster-sector-watch",operational:false,updated_at:now,cutoff:"2026-12-25",source_quality:"research_only",funds:Array.from({length:5},(_,i)=>({id:"fake"+i,symbol:"FAKE"+i,isin:"fake"+i,name:"Synthetic "+i,theme:"Test",latest:"2026-12-23",first_observed_at:now,quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}})),attempts:[],active_watch:5,archived_count:0,sectors:[{name:"Energia",r5:6,r20:15,acc:12,count:1,hype:1,recoveries:0},{name:"Difesa",r5:1,r20:5,acc:3,count:1,hype:0,recoveries:1},{name:"Spazio",r5:3,r20:6,acc:7,count:1,hype:1,recoveries:0},{name:"Robotica",r5:-2,r20:-4,acc:2,count:1,hype:0,recoveries:0}],news:{items:[],status:{}}};
+const snapshot={schema:1,project:"etf-scanner",kind:"booster-sector-watch",operational:false,updated_at:now,cutoff:"2026-12-25",source_quality:"research_only",funds:Array.from({length:5},(_,i)=>({id:"fake"+i,symbol:"FAKE"+i,isin:"IE00B4L5Y98"+i,mic:"XMIL",currency:"EUR",name:"Synthetic "+i,theme:"Test",latest:"2026-12-23",close:130,portfolio_closes:[{date:"2026-12-23",price:130}],first_observed_at:now,quality:{large_raw_moves:0},metrics:{date:"2026-12-23",r5:10-i,r20:12,acc:8,rvol:1.5,drawdown:-5,volatility:45,turnover:100000,hype:true,recovery:false,overextended:false,spike:{change:12}}})),attempts:[],active_watch:5,archived_count:0,sectors:[{name:"Energia",r5:6,r20:15,acc:12,count:1,hype:1,recoveries:0},{name:"Difesa",r5:1,r20:5,acc:3,count:1,hype:0,recoveries:1},{name:"Spazio",r5:3,r20:6,acc:7,count:1,hype:1,recoveries:0},{name:"Robotica",r5:-2,r20:-4,acc:2,count:1,hype:0,recoveries:0}],news:{items:[],status:{}}};
 const envelope=JSON.parse(execFileSync("python",["-c","import json,sys; from data_vault import seal; print(json.dumps(seal(json.loads(sys.argv[1]),sys.argv[2])))",JSON.stringify(snapshot),pass],{encoding:"utf8"}));
 const fixtures={"sparcero-status.json":{schema:1,provider:"Sparcero",collection_mode:"raw_research_archive",operational:false,state:"active",strategy:"sector_dynamic",watch_available:true,updated_at:now,watch_updated_at:now},"market.json":{schema:1,project:"etf-scanner",funds:[],attempts:[],private_available:false},"booster-watch.sealed.json":envelope};
 const root=path.resolve(__dirname,"../docs"),mime={".js":"application/javascript",".json":"application/json",".html":"text/html",".css":"text/css",".png":"image/png"};
@@ -48,9 +48,37 @@ const server=http.createServer((req,res)=>{
  await unlock(page,pass,true);await unlocked(page);assert.equal(await page.getByText(/Dispositivo ricordato fino al/).count(),1);
  assert.equal(await page.evaluate(()=>Object.values(localStorage).some(x=>x.includes("synthetic-device-test-only-0042"))),false);
  await page.reload();await unlocked(page);
+ // Record a real (synthetic fixture) acquisition, partial sale and fundamental review.
+ await page.locator(".top3-card").first().getByRole("button",{name:"Apri scheda"}).click();
+ await page.locator("#dialog").getByRole("button",{name:"Acquistato",exact:true}).click();
+ await page.locator("#real-date").fill("2026-12-23");
+ await page.locator("#real-price").fill("100");await page.locator("#real-qty").fill("10");await page.locator("#real-fee").fill("5");
+ await page.getByRole("button",{name:"Registra acquisto"}).click();
+ await page.getByRole("button",{name:"Venduto",exact:true}).waitFor();
+ assert(await page.locator("#dialog").getByText("Strategia di uscita",{exact:true}).count());
+ assert(await page.locator("#dialog").getByText(/Presa di profitto da valutare/).count());
+ assert.equal(await page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem(ETFReal.KEY))).includes("FAKE0")),false);
+ await page.getByRole("button",{name:"Venduto",exact:true}).click();
+ await page.locator("#real-price").fill("130");await page.locator("#real-qty").fill("4");await page.locator("#real-fee").fill("3");
+ await page.getByRole("button",{name:"Registra vendita"}).click();
+ await page.getByRole("heading",{name:"Vendite registrate"}).waitFor();
+ await page.getByRole("button",{name:"Registra verifica"}).click();
+ await page.locator('#real-check-form select[name="status"]').selectOption("worsened");
+ await page.locator('#real-check-form input[name="source"]').fill("synthetic-source");
+ await page.locator('#real-check-form textarea[name="note"]').fill("synthetic-deterioration");
+ await page.locator('#real-check-form button[type=submit]').click();
+ await page.locator("#dialog").getByText("PERICOLO · Valuta uscita",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Chiudi",exact:true}).click();
+ await page.locator(".real-card").waitFor();
+ assert.equal(await page.evaluate(()=>Object.values(localStorage).some(x=>x.includes("synthetic-deterioration"))),false);
+ await page.reload();await unlocked(page);await page.locator(".real-card").waitFor();
  const another=await context.newPage();await another.goto(url);await unlocked(another);
  const isolated=await browser.newContext();const other=await isolated.newPage();await other.goto(url);await locked(other);await isolated.close();
  await page.getByRole("button",{name:"Blocca archivio",exact:true}).first().click();await locked(page);await locked(another);
+ assert.equal(await page.locator(".real-card").count(),0);
+ assert.equal(await another.locator(".real-card").count(),0);
+ assert.equal(await page.evaluate(()=>realBook),null);
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(ETFReal.KEY)).format), "AES-256-GCM/PBKDF2-SHA256/real-booster-v1");
  await page.reload();await locked(page);assert.equal(await page.evaluate(()=>ETFVault.restore()),null);
  await unlock(page,pass,true);await unlocked(page);
  // Expire the local record, then simulate opening again.

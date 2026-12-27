@@ -1,0 +1,52 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+globalThis.crypto??=require("node:crypto").webcrypto;
+const R=require("../docs/real-portfolio.js");
+const d=R.today(),prev="2026-01-02",mid="2026-01-05";
+const fund={id:"XMIL:IE00B4L5Y983",isin:"IE00B4L5Y983",mic:"XMIL",symbol:"TEST.MI",name:"Synthetic",theme:"Test",currency:"EUR",latest:d,close:130,quality:{large_raw_moves:0},metrics:{date:d,r5:5,acc:8,volatility:40},portfolio_closes:[{date:mid,price:105}]};
+const snap={cutoff:d,funds:[fund],portfolio_benchmark:{closes:[{date:prev,price:100},{date:mid,price:101},{date:d,price:110}]}};
+const create=()=>{const b=R.empty();R.add(b,fund,{date:prev,price:100,qty:10,fee:5,trail:10});return b;};
+test("manual ledger calculates investment, partial sales, fees, final realized P&L",()=>{
+ const b=create(),l=b.lots[0];
+ assert.equal(R.valuation(l,null,true).ret,null);
+ assert.equal(R.sync(b,snap,false),true);assert.equal(R.sync(b,snap,false),false);
+ let v=R.valuation(l,snap,false);
+ assert.equal(v.cost,1005);assert.equal(v.value,1300);assert.equal(v.pnl,295);assert.equal(v.alert.label,"Presa di profitto da valutare");
+ assert.equal(Math.round(v.benchmark),10);assert.equal(v.stop,117);
+ assert.throws(()=>R.sale(l,{date:d,qty:11,price:130,fee:1}));
+ R.sale(l,{date:d,qty:4,price:130,fee:3});v=R.valuation(l,snap,false);
+ assert.equal(v.remaining,6);assert.ok(Math.abs(v.realized-115)<1e-8);assert.equal(v.pnl,292);
+ R.sale(l,{date:d,qty:6,price:120,fee:2});v=R.valuation(l,snap,false);
+ assert.equal(v.remaining,0);assert.equal(v.value,0);assert.equal(v.pnl,230);assert.equal(R.totals(b,snap,true).closed,1);
+ assert.ok(Math.abs(R.chart(l).at(-1).r-v.ret)<1e-9);
+});
+test("stale, invalid listing, missing prices and fundamental review are not green signals",()=>{
+ const b=create(),l=b.lots[0];assert.equal(R.sync(b,snap,true),false);
+ assert.equal(R.sync(b,{...snap,funds:[{...fund,mic:"XETR"}]},false),false);
+ assert.equal(R.sync(b,{...snap,funds:[{...fund,quality:{large_raw_moves:1}}]},false),false);
+ R.sync(b,snap,false);assert.equal(R.valuation(l,snap,true).current,false);
+ assert.equal(R.valuation(l,snap,true).alert.label,"Dati da verificare");
+ R.fundamental(l,{date:d,status:"worsened",source:"Synthetic source",note:"Synthetic deterioration"});
+ assert.equal(R.valuation(l,snap,false).alert.key,"risk");
+ assert.equal(R.valuation(l,snap,false).facts,"Deterioramento segnalato");
+ R.manualPoint(l,{date:d,price:99});
+ assert.equal(R.valuation(l,snap,false).current,false);
+ assert.equal(R.valuation(l,snap,false).quote,99);
+ assert.throws(()=>R.add(b,{...fund,currency:"USD"},{date:d,price:100,qty:10,fee:0,trail:10}));
+});
+test("trailing uses observed maximum; missing mark does not create simulated observations",()=>{
+ const b=create(),l=b.lots[0];R.sync(b,snap,false);
+ const later={...snap,funds:[{...fund,close:110,portfolio_closes:[{date:mid,price:130}]}]};
+ R.sync(b,later,false);assert.equal(R.valuation(l,later,false).stop,117);assert.equal(R.valuation(l,later,false).alert.key,"risk");
+ assert.equal(R.chart(l).length,3);assert.equal(R.chart(l)[0].date,prev);
+ assert.equal(R.trailDefault(200),18);assert.equal(R.trailDefault(null),10);
+});
+test("encrypted backup authenticated, private contents not plaintext and validated",async()=>{
+ const b=create(),pass="synthetic-real-ledger-passphrase-only";
+ const env=await R.seal(b,pass);
+ assert(!JSON.stringify(env).includes("TEST.MI"));assert(!JSON.stringify(env).includes(pass));
+ assert.deepEqual(await R.open(env,pass),b);
+ await assert.rejects(R.open(env,"synthetic-wrong-password-000000"));
+ const tampered={...env,ciphertext:(env.ciphertext[0]==="A"?"B":"A")+env.ciphertext.slice(1)};
+ await assert.rejects(R.open(tampered,pass));
+ b.lots[0].qty=-1;await assert.rejects(R.seal(b,pass));
+});

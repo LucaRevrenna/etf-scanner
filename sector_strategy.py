@@ -304,6 +304,10 @@ def advance_watch(meta, funds, watch, plan, sessions, now, benchmark_key):
                                "benchmark":reference.get(m["date"])})
     return watch
 
+def portfolio_closes(record):
+    """Bounded raw EUR closes, only inside the sealed radar. No extra API calls."""
+    return [{"date": row["date"], "price": row["c"]} for row in (record or {}).get("raw_ohlcv", [])[-250:]]
+
 def dashboard(meta,funds,watch,plan,sessions,now,news,benchmark_key,guard):
     rows=[]
     for k in plan["reference"]+plan["dynamic"]:
@@ -322,7 +326,8 @@ def dashboard(meta,funds,watch,plan,sessions,now,news,benchmark_key,guard):
         if guard:state="Provider in pausa"
         latest=f["raw_ohlcv"][-1] if f and f.get("raw_ohlcv") else None
         rows.append({"id":k,"symbol":x.symbol,"isin":x.isin,"mic":x.mic,"name":r["name"],
-            "theme":r["theme"],"classification":r["classification"],"state":state,"metrics":m,
+            "theme":r["theme"],"currency":"EUR","classification":r["classification"],"state":state,"metrics":m,
+            "portfolio_closes":portfolio_closes(f),
             "latest":latest["date"] if latest else None,"close":latest["c"] if latest else None,
             "first_observed_at":w.get("first_observed_at") if w else None,"reference_session":w.get("reference_session") if w else None,
             "archived":bool(w and w.get("archived")),"chart":chart,"reference_close":points[0]["close"] if points else None,"probabilities":None,
@@ -336,6 +341,7 @@ def dashboard(meta,funds,watch,plan,sessions,now,news,benchmark_key,guard):
     return {"schema":1,"project":"etf-scanner","kind":"booster-sector-watch","funds":rows,"attempts":[],
             "updated_at":now.isoformat(),"cutoff":plan["cutoff"],"operational":False,
             "attribution":ATTRIBUTION,"price_adjustment":"unadjusted","market":market,
+            "portfolio_benchmark":{"symbol":"SWDA.MI","currency":"EUR","closes":portfolio_closes(funds.get(benchmark_key))},
             "sectors":sectors(meta,funds,sessions),"news":news,
             "archived_count":sum(w.get("archived",False) for w in watch.values()),
             "archived_watch":[{"id":k,"name":w["name"],"first_observed_at":w["first_observed_at"],"reason":w.get("archive_reason",""),"points_count":len(w.get("points",[]))} for k,w in watch.items() if w.get("archived")],

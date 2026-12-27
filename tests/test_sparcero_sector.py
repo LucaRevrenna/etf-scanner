@@ -88,6 +88,10 @@ class T(unittest.TestCase):
             self.assertNotIn(C,args[3].read_text())
             d=unseal(json.loads(args[3].read_text()),PASSWORD)
             self.assertTrue(all(x["probabilities"] is None and x["entry"] is None for x in d["funds"]))
+            self.assertTrue(all(x["currency"] == "EUR" and x["portfolio_closes"][-1]["price"] == x["close"] for x in d["funds"]))
+            self.assertEqual(d["portfolio_benchmark"]["symbol"],"SWDA.MI")
+            self.assertTrue(d["portfolio_benchmark"]["closes"])
+            self.assertNotIn("portfolio_closes",args[1].read_text())
     def test_news_malformed_and_future_filtered(self):
         text=b'<rss><channel><item><title>X</title><link>https://www.ecb.europa.eu/news</link><pubDate>Sat, 26 Dec 2026 10:00:00 GMT</pubDate></item><item><title>later</title><link>https://www.ecb.europa.eu/news2</link><pubDate>Sat, 26 Dec 2026 20:00:00 GMT</pubDate></item></channel></rss>'
         r=news_feed(NOW,lambda _:text)

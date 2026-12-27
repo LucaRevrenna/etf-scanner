@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m unittest discover -s tests
-      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs
+      - run: node --test tests/engine.test.cjs tests/render.test.cjs tests/vault.test.cjs tests/virtual.test.cjs tests/real-portfolio.test.cjs
       - name: Test opt-in device unlock in Chromium
         run: |
           npm install --no-save --ignore-scripts playwright@1.62.1
