@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),args:["--no-sandbox"]});
  try{
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"}),page=await context.newPage(),errors=[];
- page.on("pageerror",e=>errors.push(e.message));
+ page.on("pageerror",e=>{errors.push(e.message);console.error("Synthetic browser page error:",e.message);});
  const locked=async p=>p.getByRole("heading",{name:"Sblocca il radar ETF"}).waitFor();
  const unlocked=async p=>p.getByRole("heading",{name:"Radar delle opportunità"}).waitFor();
  const unlock=async(p,password,remember)=>{
@@ -53,20 +53,20 @@ const server=http.createServer((req,res)=>{
  await page.locator("#dialog").getByRole("button",{name:"Acquistato",exact:true}).click();
  await page.locator("#real-date").fill("2026-12-23");
  await page.locator("#real-price").fill("100");await page.locator("#real-qty").fill("10");await page.locator("#real-fee").fill("5");
- await page.getByRole("button",{name:"Registra acquisto"}).click();
- await page.getByRole("button",{name:"Venduto",exact:true}).waitFor();
+ await page.getByRole("button",{name:"Registra acquisto"}).click({noWaitAfter:true});
+ await page.getByRole("button",{name:"Venduto",exact:true}).waitFor({timeout:10000}).catch(async e=>{console.error("Synthetic buy result:",await page.evaluate(()=>({dialog:document.querySelector("#dialog").open,html:document.querySelector("#dialog-content").innerText,toast:document.querySelector("#toast").textContent,invalid:[...document.querySelectorAll("#real-buy-form :invalid")].map(x=>[x.name,x.validationMessage]),busy:realBusy,book:realBook?.lots.length})));throw e;});
  assert(await page.locator("#dialog").getByText("Strategia di uscita",{exact:true}).count());
  assert(await page.locator("#dialog").getByText(/Presa di profitto da valutare/).count());
  assert.equal(await page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem(ETFReal.KEY))).includes("FAKE0")),false);
  await page.getByRole("button",{name:"Venduto",exact:true}).click();
  await page.locator("#real-price").fill("130");await page.locator("#real-qty").fill("4");await page.locator("#real-fee").fill("3");
- await page.getByRole("button",{name:"Registra vendita"}).click();
+ await page.getByRole("button",{name:"Registra vendita"}).click({noWaitAfter:true});
  await page.getByRole("heading",{name:"Vendite registrate"}).waitFor();
  await page.getByRole("button",{name:"Registra verifica"}).click();
  await page.locator('#real-check-form select[name="status"]').selectOption("worsened");
  await page.locator('#real-check-form input[name="source"]').fill("synthetic-source");
  await page.locator('#real-check-form textarea[name="note"]').fill("synthetic-deterioration");
- await page.locator('#real-check-form button[type=submit]').click();
+ await page.locator('#real-check-form button[type=submit]').click({noWaitAfter:true});
  await page.locator("#dialog").getByText("PERICOLO · Valuta uscita",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Chiudi",exact:true}).click();
  await page.locator(".real-card").waitFor();
